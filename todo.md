@@ -18,13 +18,13 @@ possible to complete a relay.
 - [x] Mistakenly assigned relays should have the feature to raise a spike to team 
     lead.
 - [x] Default escalation policies upon creating users and groups.
-- [ ] Shift scheduling and planning (default, algorithmic)
-- [ ] Duplicate relay removal
-- [ ] Anomaly detection of relays
+- [x] Shift scheduling and planning (default, algorithmic)
+- [x] Duplicate relay removal
+- [x] Anomaly detection of relays
 - [x] Escalation policies should be relay routes
-- [ ] Relay grouping (rule based and algorithm based-NLP)
+- [x] Relay grouping (rule based and algorithm based-NLP)
 - [ ] Connectors (increase the number of available connectors and define formats)
-- [ ] Default and mandatory fields for an integration
+- [x] Default and mandatory fields for an integration
 - [x] Only in-bound connections for now
 - [x] Integrations should be named Connections
 - [x] Incident alerts should be incident relays.
@@ -32,8 +32,8 @@ possible to complete a relay.
 - [x] Mean time to complete a run by user, team/group
 - [x] leader-board of users by numbers, mttr, mtat
 - [x] Group navigations into 4-5 navigation groups.
-- [ ] Role-based configuration options (functional-api:frontend-UI).
-- [ ] Automated relay creation based on incident type, characteristics (NLP) 
+- [x] Role-based configuration options (functional-api:frontend-UI).
+- [x] Automated relay creation based on incident type, characteristics (NLP) 
     over-riding default/created relay routes under anomalous situations.
 - [ ] Reset API keys feature
 - [ ] Update escalation policy feature
@@ -55,4 +55,11 @@ possible to complete a relay.
     and then users of the tenant should be able to login with their e-mail and 
     a default passcode for the first time and upon login they should be able to 
     change the default password to their own new password. This flow should be 
-    followed
+    followed. Only tenant should be using API-key and tenant should create 
+    users and each user should have a profile on their own.
+- [ ] Improve on-call management
+- [ ] implement SLA definition
+- [ ] When creating a tenant he would be the default admin for the account.
+    Admin should be able to add new users with defined rules
+- [ ] Password reset for an user within a particular tenant account should be 
+    manageable by the tenant admin.
