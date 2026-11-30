@@ -2198,3 +2198,336 @@ pre.sample,
   font-size: 11px;
   color: #7fd6a5;
 }
+
+/* --- Relay intelligence --- */
+.tabs {
+  margin: 14px 0 4px;
+}
+.intel-pane {
+  display: grid;
+  gap: 12px;
+  margin-top: 10px;
+}
+.intel-help {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 0;
+}
+.intel-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.intel-summary {
+  font-size: 12px;
+  color: var(--text);
+}
+.intel-sub {
+  margin: 14px 0 0;
+  font:
+    600 14px "Space Grotesk",
+    sans-serif;
+}
+.intel-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #101925;
+  padding: 12px 14px;
+}
+.intel-card-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.intel-card-head small,
+.group-card summary small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.intel-card-head p {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--text);
+}
+.intel-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.intel-members {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.intel-members li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  align-items: center;
+  font-size: 12px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--line);
+}
+.intel-members li small {
+  font-size: 10px;
+  color: var(--muted);
+}
+.group-card summary {
+  cursor: pointer;
+  list-style: none;
+}
+.group-card summary::-webkit-details-marker {
+  display: none;
+}
+.group-card summary::before {
+  content: "▸ ";
+  color: var(--muted);
+}
+.group-card[open] summary::before {
+  content: "▾ ";
+}
+.intel-card.anomaly.high {
+  border-color: #8a3b3b;
+}
+.intel-card.anomaly.medium {
+  border-color: #6b5530;
+}
+.intel-subject {
+  font-style: italic;
+}
+.rules-modal {
+  max-width: 760px;
+  max-height: 92vh;
+  overflow: auto;
+}
+.rule-list {
+  list-style: none;
+  margin: 10px 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.rule-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #101925;
+}
+.rule-list li.disabled {
+  opacity: 0.55;
+}
+.rule-main {
+  display: grid;
+  gap: 3px;
+}
+.rule-main small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.rule-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.condition-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 6px 0;
+}
+.condition-row input {
+  min-width: 140px;
+  flex: 1;
+}
+
+/* --- Shift planning --- */
+.planner-modal {
+  max-width: 920px;
+  max-height: 92vh;
+  overflow: auto;
+}
+.planner-form {
+  margin-top: 10px;
+}
+.plan-result {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.plan-result h4 {
+  margin: 4px 0 0;
+  font:
+    600 14px "Space Grotesk",
+    sans-serif;
+}
+.load-list {
+  display: grid;
+  gap: 8px;
+}
+.load-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 140px) 1fr;
+  gap: 4px 12px;
+  align-items: center;
+}
+.load-row small {
+  grid-column: 2;
+  font-size: 10px;
+  color: var(--muted);
+}
+.load-bar {
+  display: flex;
+  height: 10px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #0c1420;
+  border: 1px solid var(--line);
+}
+.load-bar .before {
+  background: #3b4b63;
+}
+.load-bar .added {
+  background: #4c8dff;
+}
+.plan-table td,
+.plan-table th {
+  white-space: normal;
+}
+.plan-table td:not(:first-child),
+.plan-table th:not(:first-child) {
+  text-align: left;
+}
+.plan-table tr.warn td {
+  background: #1d1810;
+}
+.plan-note {
+  flex: 1;
+  font-size: 11px;
+  color: var(--muted);
+}
+.account-extra {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 12px 0 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #101925;
+}
+.account-extra small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+/* --- Roles and permissions --- */
+.perm-preview {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #101925;
+}
+.perm-preview p {
+  margin: 2px 0 8px;
+  font-size: 12px;
+  color: var(--text);
+}
+.perm-table td,
+.perm-table th {
+  white-space: normal;
+  vertical-align: top;
+}
+.perm-table th:not(:first-child),
+.perm-table td:not(:first-child) {
+  text-align: center;
+  min-width: 84px;
+  text-transform: capitalize;
+}
+.perm-group th {
+  text-align: left !important;
+  background: #0c1420;
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+.perm-detail summary {
+  cursor: pointer;
+  list-style: none;
+}
+.perm-detail summary::-webkit-details-marker {
+  display: none;
+}
+.perm-detail summary::before {
+  content: "▸ ";
+  color: var(--muted);
+}
+.perm-detail[open] summary::before {
+  content: "▾ ";
+}
+.perm-detail summary small {
+  display: block;
+  margin: 2px 0 0 14px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.perm-mapping {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin: 8px 0 4px 14px;
+  font-size: 11px;
+}
+.perm-mapping ul {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+.perm-mapping code {
+  font-size: 10px;
+  color: #9eb9dc;
+  word-break: break-all;
+}
+.perm-warning {
+  display: block;
+  margin: 4px 0 0 14px;
+  font-size: 10px;
+  color: #e0b36a;
+}
+td.perm-cell.changed {
+  background: #14202f;
+}
+td.perm-cell.pending {
+  background: #1d2a14;
+  box-shadow: inset 0 0 0 1px #4c8d5a;
+}
+td.perm-cell input {
+  cursor: pointer;
+}
+td.perm-cell input:disabled {
+  cursor: not-allowed;
+}

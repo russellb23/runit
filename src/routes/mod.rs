@@ -8,8 +8,11 @@ mod docs;
 mod incidents;
 mod integrations;
 mod notifications;
+mod permissions;
 mod schedules;
 mod tenants;
+mod intelligence;
+mod shifts;
 mod workflow;
 
 /// Compose feature routers into the single authenticated API process.
@@ -24,6 +27,11 @@ pub(super) fn router(state: AppState) -> Router {
         .merge(schedules::router())
         .merge(tenants::router())
         .merge(workflow::router())
+        .merge(intelligence::router())
+        .merge(shifts::router())
+        .merge(permissions::router())
+        // runs inside authentication: the role is already trusted by the time capabilities are checked
+        .route_layer(middleware::from_fn_with_state(state.clone(), crate::permissions::enforce))
         .route_layer(middleware::from_fn_with_state(state.clone(), authenticate))
         .with_state(state.clone());
 

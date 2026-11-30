@@ -18,19 +18,19 @@ async fn incident_analytics(
     let tenant_id = authorized(&headers, &state.api_key)?;
     let total: i64 = sqlx
         ::query_scalar(
-            "SELECT count(*)::bigint FROM incidents WHERE tenant_id=$1 AND source<>'demo'"
+            "SELECT count(*)::bigint FROM incidents WHERE tenant_id=$1 AND source<>'demo' AND merged_into IS NULL"
         )
         .bind(tenant_id)
         .fetch_one(&state.db).await?;
     let by_source = sqlx
         ::query_as::<_, (String, i64)>(
-            "SELECT COALESCE(NULLIF(source,''),'manual') AS label,count(*)::bigint FROM incidents WHERE tenant_id=$1 AND source<>'demo' GROUP BY label ORDER BY count(*) DESC,label"
+            "SELECT COALESCE(NULLIF(source,''),'manual') AS label,count(*)::bigint FROM incidents WHERE tenant_id=$1 AND source<>'demo' AND merged_into IS NULL GROUP BY label ORDER BY count(*) DESC,label"
         )
         .bind(tenant_id)
         .fetch_all(&state.db).await?;
     let by_user = sqlx
         ::query_as::<_, (String, i64)>(
-            "SELECT COALESCE(NULLIF(assignee,''),'Unassigned') AS label,count(*)::bigint FROM incidents WHERE tenant_id=$1 AND source<>'demo' GROUP BY label ORDER BY count(*) DESC,label"
+            "SELECT COALESCE(NULLIF(assignee,''),'Unassigned') AS label,count(*)::bigint FROM incidents WHERE tenant_id=$1 AND source<>'demo' AND merged_into IS NULL GROUP BY label ORDER BY count(*) DESC,label"
         )
         .bind(tenant_id)
         .fetch_all(&state.db).await?;
@@ -74,7 +74,7 @@ async fn performance(
                   (avg(EXTRACT(EPOCH FROM (i.acknowledged_at-i.created_at))) FILTER (WHERE i.acknowledged_at IS NOT NULL))::float8 AS mtat_seconds,
                   (avg(EXTRACT(EPOCH FROM (i.resolved_at-i.created_at))) FILTER (WHERE i.status='resolved' AND i.resolved_at IS NOT NULL))::float8 AS mttr_seconds
            FROM incidents i
-           WHERE i.tenant_id=$1 AND i.source<>'demo'
+           WHERE i.tenant_id=$1 AND i.source<>'demo' AND i.merged_into IS NULL
              AND ($2::int IS NULL OR i.created_at >= now() - ($2::int * interval '1 day'))"#
         )
         .bind(tenant_id)
@@ -89,7 +89,7 @@ async fn performance(
                   (avg(EXTRACT(EPOCH FROM (i.acknowledged_at-i.created_at))) FILTER (WHERE i.acknowledged_at IS NOT NULL))::float8 AS mtat_seconds,
                   (avg(EXTRACT(EPOCH FROM (i.resolved_at-i.created_at))) FILTER (WHERE i.status='resolved' AND i.resolved_at IS NOT NULL))::float8 AS mttr_seconds
            FROM incidents i
-           WHERE i.tenant_id=$1 AND i.source<>'demo' AND NULLIF(i.assignee,'') IS NOT NULL
+           WHERE i.tenant_id=$1 AND i.source<>'demo' AND i.merged_into IS NULL AND NULLIF(i.assignee,'') IS NOT NULL
              AND ($2::int IS NULL OR i.created_at >= now() - ($2::int * interval '1 day'))
            GROUP BY i.assignee ORDER BY 4 DESC, 1"#
         )
@@ -110,7 +110,7 @@ async fn performance(
                FROM notification_recipients r CROSS JOIN LATERAL unnest(r.groups || ARRAY[r.team]) AS x(t)
                WHERE r.tenant_id=$1 AND r.handle=i.assignee AND btrim(x.t)<>''
            ) t ON true
-           WHERE i.tenant_id=$1 AND i.source<>'demo' AND NULLIF(i.assignee,'') IS NOT NULL
+           WHERE i.tenant_id=$1 AND i.source<>'demo' AND i.merged_into IS NULL AND NULLIF(i.assignee,'') IS NOT NULL
              AND ($2::int IS NULL OR i.created_at >= now() - ($2::int * interval '1 day'))
            GROUP BY t.team ORDER BY 4 DESC, 1"#
         )

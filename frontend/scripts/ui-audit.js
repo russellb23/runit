@@ -31,7 +31,7 @@ const LOOKS_LIKE_CONTROL =
 const CARD =
   /\b(accessrow|count-tile|chart-card|connector-card|attention|team-leads|leaderboard-card|tenant-key-row)\b/;
 const NATIVE = new Set(["button", "input", "select", "textarea", "a", "form"]);
-const BUSY = /^\{(busy|authBusy|refreshing|saving|loading)(\|\|.*)?\}$/;
+const BUSY = /^\{(\w*[bB]usy|refreshing|saving|loading)(\|\|.*)?\}$/; // transient "working" states need no tooltip
 const fail = [],
   warn = [];
 

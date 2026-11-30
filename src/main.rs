@@ -19,9 +19,14 @@ use thiserror::Error;
 use tower_http::cors::CorsLayer;
 use uuid::Uuid;
 mod connectors;
+mod intelligence;
 mod notifications;
+mod permissions;
+mod relay_intelligence;
 mod relay_workflow;
 mod routes;
+mod shift_planner;
+mod shift_planning;
 
 #[derive(Clone)]
 struct AppState {
@@ -241,6 +246,10 @@ fn require_role(headers: &HeaderMap, allowed: &[&str]) -> Result<(), ApiError> {
         .get("x-relayops-role")
         .and_then(|v| v.to_str().ok())
         .ok_or(ApiError::Unauthorized)?;
+    // on a protected route the permission matrix (permissions.rs) has already decided; its answer replaces the fixed list
+    if let Some(decision) = permissions::cap_allowed(headers) {
+        return if decision { Ok(()) } else { Err(ApiError::Forbidden) };
+    }
     if allowed.contains(&role) {
         Ok(())
     } else {
@@ -822,8 +831,8 @@ async fn create_alert(
           escalation_policy_id=CASE WHEN incidents.status='resolved'
             THEN COALESCE(EXCLUDED.escalation_policy_id,incidents.escalation_policy_id)
             ELSE COALESCE(incidents.escalation_policy_id,EXCLUDED.escalation_policy_id) END,
-          status=CASE WHEN incidents.status='resolved' THEN 'triggered' ELSE incidents.status END,
-          resolved_at=CASE WHEN incidents.status='resolved' THEN NULL ELSE incidents.resolved_at END
+          status=CASE WHEN incidents.status='resolved' AND incidents.merged_into IS NULL THEN 'triggered' ELSE incidents.status END,
+          resolved_at=CASE WHEN incidents.status='resolved' AND incidents.merged_into IS NULL THEN NULL ELSE incidents.resolved_at END
         RETURNING id,('RLY-'||lpad(incident_number::text,8,'0')) AS incident_number,dedup_key,title,description,severity,status,source,service,labels,metadata,
                   assignee,created_at,updated_at,acknowledged_at,resolved_at,escalation_policy_id
     "#
@@ -875,7 +884,9 @@ async fn list_incidents(
 ) -> Result<Json<Value>, ApiError> {
     let tenant_id = authorized(&headers, &state.api_key)?;
     let total_incidents: i64 = sqlx
-        ::query_scalar("SELECT count(*)::bigint FROM incidents WHERE tenant_id=$1")
+        ::query_scalar(
+            "SELECT count(*)::bigint FROM incidents WHERE tenant_id=$1 AND merged_into IS NULL"
+        )
         .bind(tenant_id)
         .fetch_one(&state.db).await?;
     let term = query.search.map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
@@ -886,7 +897,7 @@ async fn list_incidents(
         let pattern = format!("%{}%", term);
         let matching: i64 = sqlx
             ::query_scalar(
-                "SELECT count(*)::bigint FROM incidents WHERE tenant_id=$1 AND ((('RLY-'||lpad(incident_number::text,8,'0')) ILIKE $2) OR id::text ILIKE $2 OR title ILIKE $2 OR description ILIKE $2 OR severity ILIKE $2 OR status ILIKE $2 OR source ILIKE $2 OR service ILIKE $2 OR dedup_key ILIKE $2 OR COALESCE(assignee,'') ILIKE $2)"
+                "SELECT count(*)::bigint FROM incidents WHERE tenant_id=$1 AND merged_into IS NULL AND ((('RLY-'||lpad(incident_number::text,8,'0')) ILIKE $2) OR id::text ILIKE $2 OR title ILIKE $2 OR description ILIKE $2 OR severity ILIKE $2 OR status ILIKE $2 OR source ILIKE $2 OR service ILIKE $2 OR dedup_key ILIKE $2 OR COALESCE(assignee,'') ILIKE $2)"
             )
             .bind(tenant_id)
             .bind(&pattern)
@@ -895,7 +906,7 @@ async fn list_incidents(
             ::query_as::<_, Incident>(
                 r#"SELECT id,dedup_key,title,description,severity,status,source,service,labels,metadata,
             assignee,created_at,updated_at,acknowledged_at,resolved_at,escalation_policy_id,('RLY-'||lpad(incident_number::text,8,'0')) AS incident_number FROM incidents
-            WHERE tenant_id=$1 AND ((('RLY-'||lpad(incident_number::text,8,'0')) ILIKE $2) OR id::text ILIKE $2 OR title ILIKE $2 OR description ILIKE $2 OR severity ILIKE $2 OR status ILIKE $2 OR source ILIKE $2 OR service ILIKE $2 OR dedup_key ILIKE $2 OR COALESCE(assignee,'') ILIKE $2)
+            WHERE tenant_id=$1 AND merged_into IS NULL AND ((('RLY-'||lpad(incident_number::text,8,'0')) ILIKE $2) OR id::text ILIKE $2 OR title ILIKE $2 OR description ILIKE $2 OR severity ILIKE $2 OR status ILIKE $2 OR source ILIKE $2 OR service ILIKE $2 OR dedup_key ILIKE $2 OR COALESCE(assignee,'') ILIKE $2)
             ORDER BY created_at DESC LIMIT 500"#
             )
             .bind(tenant_id)
@@ -906,7 +917,7 @@ async fn list_incidents(
         let rows = sqlx
             ::query_as::<_, Incident>(
                 r#"SELECT id,dedup_key,title,description,severity,status,source,service,labels,metadata,
-        assignee,created_at,updated_at,acknowledged_at,resolved_at,escalation_policy_id,('RLY-'||lpad(incident_number::text,8,'0')) AS incident_number FROM incidents WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 500"#
+        assignee,created_at,updated_at,acknowledged_at,resolved_at,escalation_policy_id,('RLY-'||lpad(incident_number::text,8,'0')) AS incident_number FROM incidents WHERE tenant_id=$1 AND merged_into IS NULL ORDER BY created_at DESC LIMIT 500"#
             )
             .bind(tenant_id)
             .fetch_all(&state.db).await?;

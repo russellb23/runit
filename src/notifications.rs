@@ -176,36 +176,28 @@ async fn process_due_escalations(db: &PgPool) -> Result<(), sqlx::Error> {
                     .fetch_all(&mut *tx).await?,
             "schedule" => {
                 let schedule = sqlx
-                    ::query_as::<_, (Uuid, DateTime<Utc>, i32)>(
-                        "SELECT id,rotation_starts_at,rotation_interval_minutes FROM on_call_schedules WHERE tenant_id=$1 AND (id::text=$2 OR name=$2) LIMIT 1"
+                    ::query_scalar::<_, Uuid>(
+                        "SELECT id FROM on_call_schedules WHERE tenant_id=$1 AND (id::text=$2 OR name=$2) LIMIT 1"
                     )
                     .bind(run.tenant_id)
                     .bind(&step.target)
                     .fetch_optional(&mut *tx).await?;
-                if let Some((schedule_id, starts_at, rotation_minutes)) = schedule {
-                    let members = sqlx
-                        ::query_scalar::<_, String>(
-                            "SELECT handle FROM on_call_schedule_members WHERE schedule_id=$1 ORDER BY position"
-                        )
-                        .bind(schedule_id)
-                        .fetch_all(&mut *tx).await?;
-                    let elapsed = (Utc::now() - starts_at).num_seconds();
-                    if !members.is_empty() && elapsed >= 0 {
-                        let slot =
-                            ((elapsed / (i64::from(rotation_minutes) * 60)) as usize) %
-                            members.len();
+                // an applied shift covers the current time? it decides who is on call; otherwise the rotation does
+                let on_call = match schedule {
+                    Some(schedule_id) =>
+                        crate::shift_planning::on_call_at(&mut *tx, schedule_id, Utc::now()).await?,
+                    None => None,
+                };
+                match on_call {
+                    Some(on_call) =>
                         sqlx
                             ::query_as::<_, Recipient>(
                                 "SELECT id,handle,channel,destination FROM notification_recipients WHERE tenant_id=$1 AND active AND handle=$2 ORDER BY channel"
                             )
                             .bind(run.tenant_id)
-                            .bind(&members[slot])
-                            .fetch_all(&mut *tx).await?
-                    } else {
-                        Vec::new()
-                    }
-                } else {
-                    Vec::new()
+                            .bind(&on_call.handle)
+                            .fetch_all(&mut *tx).await?,
+                    None => Vec::new(),
                 }
             }
             _ =>

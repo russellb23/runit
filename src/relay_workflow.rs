@@ -14,14 +14,18 @@ use uuid::Uuid;
 
 use crate::{ authorized, current_role, require_role, ApiError, AppState };
 
-struct Acting {
+pub(crate) struct Acting {
     /// Responder handle this login maps to, if any.
-    handle: Option<String>,
+    pub(crate) handle: Option<String>,
     /// Name written to the relay timeline.
-    label: String,
+    pub(crate) label: String,
 }
 
-async fn acting(db: &PgPool, headers: &HeaderMap, tenant_id: Uuid) -> Result<Acting, ApiError> {
+pub(crate) async fn acting(
+    db: &PgPool,
+    headers: &HeaderMap,
+    tenant_id: Uuid
+) -> Result<Acting, ApiError> {
     let user_id = headers
         .get("x-relayops-user-id")
         .and_then(|v| v.to_str().ok())
@@ -113,7 +117,7 @@ async fn lead_for(db: &PgPool, tenant_id: Uuid, member: &str) -> Result<Option<S
     Ok(lead)
 }
 
-async fn log_event(
+pub(crate) async fn log_event(
     conn: &mut sqlx::PgConnection,
     incident_id: Uuid,
     kind: &str,

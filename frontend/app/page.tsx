@@ -2,6 +2,7 @@
 
 import {
   FormEvent,
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -139,6 +140,90 @@ type Performance = {
   by_user: PerfRow[];
   by_team: PerfRow[];
 };
+type IntelTab = "duplicates" | "groups" | "anomalies";
+type IntelRelay = {
+  id: string;
+  incident_number: string;
+  title: string;
+  service: string;
+  severity: string;
+  status: string;
+  source: string;
+  assignee?: string | null;
+  created_at: string;
+};
+type DupCluster = {
+  primary: IntelRelay;
+  duplicates: { relay: IntelRelay; similarity: number }[];
+};
+type DupResult = {
+  hours: number;
+  sensitivity: string;
+  threshold: number;
+  window_minutes: number;
+  scanned: number;
+  clusters: DupCluster[];
+};
+type MergedRow = {
+  id: string;
+  incident_number: string;
+  title: string;
+  severity: string;
+  merged_into: string;
+  primary_number: string;
+  primary_title: string;
+  updated_at: string;
+};
+type RelayGroup = {
+  label: string;
+  kind: "nlp" | "rules";
+  rule_id?: string;
+  rule_name?: string;
+  top_terms?: string[];
+  size: number;
+  relays: IntelRelay[];
+};
+type GroupsResult = {
+  mode: string;
+  hours: number;
+  sensitivity: string;
+  status: string;
+  scanned: number;
+  ungrouped: number;
+  groups: RelayGroup[];
+};
+type Anomaly = {
+  kind: "volume" | "slow_ack" | "unfamiliar";
+  dimension?: string;
+  severity: "high" | "medium";
+  title: string;
+  detail: string;
+  subject: string;
+  score: number;
+  relay?: {
+    id: string;
+    incident_number: string;
+    title: string;
+    assignee?: string | null;
+  };
+};
+type AnomalyResult = { hours: number; anomalies: Anomaly[]; notes: string[] };
+type RuleCondition = { field: string; op: string; value: string };
+type GroupRule = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  position: number;
+  conditions: RuleCondition[];
+  group_label: string;
+};
+type RuleDraft = {
+  id?: string;
+  name: string;
+  enabled: boolean;
+  conditions: RuleCondition[];
+  group_label: string;
+};
 type AuthAccount = {
   id: string;
   email: string;
@@ -166,6 +251,79 @@ type OnCallSchedule = {
   team?: string;
   created_at: string;
   updated_at: string;
+};
+type ShiftSlot = {
+  index: number;
+  starts_at: string;
+  ends_at: string;
+  handle: string | null;
+  unavailable: string[];
+  warnings: string[];
+};
+type PlanMember = {
+  handle: string;
+  shifts: number;
+  planned_hours: number;
+  initial_hours: number;
+  final_hours: number;
+};
+type PlanResult = {
+  schedule_id: string;
+  schedule_name: string;
+  method: string;
+  starts_at: string;
+  ends_at: string;
+  shift_hours: number;
+  min_rest_hours: number;
+  replaces: number;
+  slots: ShiftSlot[];
+  members: PlanMember[];
+  warnings: string[];
+};
+type ShiftRow = {
+  id: string;
+  handle: string;
+  starts_at: string;
+  ends_at: string;
+  source: "plan" | "manual";
+  created_by: string;
+};
+type AwayRow = {
+  id: string;
+  handle: string;
+  starts_at: string;
+  ends_at: string;
+  reason: string;
+  created_by: string;
+};
+type OnCallNow = {
+  handle: string | null;
+  source: "shift" | "rotation" | null;
+  ends_at: string | null;
+};
+type PermCapability = {
+  id: string;
+  group: string;
+  label: string;
+  description: string;
+  sensitive: boolean;
+  editable_roles: string[];
+  requires: string[];
+  api: string[];
+  ui: string[];
+  defaults: Record<string, boolean>;
+  effective: Record<string, boolean>;
+};
+type PermMatrix = {
+  roles: string[];
+  capabilities: PermCapability[];
+  overrides: {
+    role: string;
+    capability: string;
+    allowed: boolean;
+    updated_by: string;
+    updated_at: string;
+  }[];
 };
 type MyResponder = {
   handle: string | null;
@@ -286,6 +444,51 @@ const fmtDuration = (seconds: number | null | undefined) => {
   if (h < 24) return `${h}h ${String(m % 60).padStart(2, "0")}m`;
   return `${Math.floor(h / 24)}d ${h % 24}h`;
 };
+const toLocalInput = (d: Date) => {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+const fmtWhen = (iso: string) =>
+  new Date(iso).toLocaleString([], {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+const hoursBetween = (a: string, b: string) =>
+  (new Date(b).getTime() - new Date(a).getTime()) / 3600000;
+const clusterKey = (c: DupCluster) =>
+  `${c.primary.id}:${c.duplicates
+    .map((d) => d.relay.id)
+    .sort()
+    .join(",")}`;
+const severityMix = (rs: IntelRelay[]) =>
+  ["critical", "error", "warning", "info"]
+    .map((sv) => [sv, rs.filter((r) => r.severity === sv).length] as const)
+    .filter(([, n]) => n > 0)
+    .map(([sv, n]) => `${n} ${sv}`)
+    .join(" · ");
+const RULE_FIELDS = [
+  "source",
+  "service",
+  "severity",
+  "title",
+  "description",
+  "status",
+  "assignee",
+  "labels.",
+];
+const RULE_OPS: Record<string, string> = {
+  equals: "is",
+  not_equals: "is not",
+  contains: "contains",
+  starts_with: "starts with",
+};
+const describeRule = (r: GroupRule) =>
+  r.conditions
+    .map((c) => `${c.field} ${RULE_OPS[c.op] || c.op} "${c.value}"`)
+    .join(" and ");
 const LEGACY_OUTBOUND = [
   "smtp_email",
   "signed_webhook",
@@ -403,6 +606,62 @@ export default function Home() {
   const [configValues, setConfigValues] = useState<Record<string, string>>({});
   const [formatOpen, setFormatOpen] = useState(false);
   const [previewText, setPreviewText] = useState("");
+  const [intelTab, setIntelTab] = useState<IntelTab>("duplicates");
+  const [intelHours, setIntelHours] = useState(24);
+  const [intelSens, setIntelSens] = useState<"strict" | "balanced" | "loose">(
+    "balanced",
+  );
+  const [groupMode, setGroupMode] = useState<"nlp" | "rules">("nlp");
+  const [dupes, setDupes] = useState<DupResult | null>(null);
+  const [mergedList, setMergedList] = useState<MergedRow[]>([]);
+  const [groupsRes, setGroupsRes] = useState<GroupsResult | null>(null);
+  const [anomalyRes, setAnomalyRes] = useState<AnomalyResult | null>(null);
+  const [groupRules, setGroupRules] = useState<GroupRule[]>([]);
+  const [rulesModal, setRulesModal] = useState(false);
+  const [ruleDraft, setRuleDraft] = useState<RuleDraft | null>(null);
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const [intelBusy, setIntelBusy] = useState(false);
+  const [perms, setPerms] = useState<{
+    role: string;
+    capabilities: string[];
+  } | null>(null);
+  const [permsFailed, setPermsFailed] = useState(false);
+  const [permMatrix, setPermMatrix] = useState<PermMatrix | null>(null);
+  const [permDraft, setPermDraft] = useState<Record<string, boolean>>({});
+  const [permBusy, setPermBusy] = useState(false);
+  const [permViewAs, setPermViewAs] = useState("responder");
+  const [planSchedule, setPlanSchedule] = useState<OnCallSchedule | null>(null);
+  const [planForm, setPlanForm] = useState<{
+    starts: string;
+    weeks: number;
+    shiftHours: number;
+    method: "balanced" | "rotation";
+    minRest: number;
+    members: string[];
+  }>({
+    starts: "",
+    weeks: 4,
+    shiftHours: 24,
+    method: "balanced",
+    minRest: 24,
+    members: [],
+  });
+  const [planResult, setPlanResult] = useState<PlanResult | null>(null);
+  const [planSlots, setPlanSlots] = useState<ShiftSlot[]>([]);
+  const [planBusy, setPlanBusy] = useState(false);
+  const [shiftsSchedule, setShiftsSchedule] = useState<OnCallSchedule | null>(
+    null,
+  );
+  const [shiftRows, setShiftRows] = useState<ShiftRow[]>([]);
+  const [awayModal, setAwayModal] = useState(false);
+  const [awayRows, setAwayRows] = useState<AwayRow[]>([]);
+  const [awayForm, setAwayForm] = useState({
+    handle: "",
+    from: "",
+    to: "",
+    reason: "",
+  });
+  const [onCallNow, setOnCallNow] = useState<Record<string, OnCallNow>>({});
   const [unassignedOnly, setUnassignedOnly] = useState(false);
   const [payloadFields, setPayloadFields] = useState<PayloadField[]>([]);
   const [connectorPicker, setConnectorPicker] = useState(false);
@@ -422,6 +681,8 @@ export default function Home() {
     | "integrations"
     | "tenants"
     | "analysis"
+    | "intelligence"
+    | "permissions"
     | "account"
   >("incidents");
   const [users, setUsers] = useState<NotifyUser[]>([]);
@@ -526,22 +787,37 @@ export default function Home() {
         setTenant(`${me.tenant.name} · ${me.tenant.slug}`);
         setLoginRequired(false);
       }
-      const incidentPath = query.trim()
-        ? `/v1/incidents?search=${encodeURIComponent(query.trim())}`
-        : "/v1/incidents";
-      const inc = await request(incidentPath, { cache: "no-store" });
-      setRows(inc.incidents || []);
-      setTotalIncidents(inc.total_incidents ?? (inc.incidents || []).length);
-      setMatchingIncidents(
-        inc.matching_incidents ?? (inc.incidents || []).length,
-      );
-      setLastUpdated(
-        new Date().toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-          second: "2-digit",
-        }),
-      );
+      let granted: string[] | null = null;
+      try {
+        const pm = await request("/v1/permissions/me", { cache: "no-store" });
+        setPerms(pm);
+        granted = pm.capabilities;
+        setPermsFailed(false);
+      } catch {
+        setPermsFailed(true);
+      }
+      if (!granted || granted.includes("relays.view")) {
+        const incidentPath = query.trim()
+          ? `/v1/incidents?search=${encodeURIComponent(query.trim())}`
+          : "/v1/incidents";
+        const inc = await request(incidentPath, { cache: "no-store" });
+        setRows(inc.incidents || []);
+        setTotalIncidents(inc.total_incidents ?? (inc.incidents || []).length);
+        setMatchingIncidents(
+          inc.matching_incidents ?? (inc.incidents || []).length,
+        );
+        setLastUpdated(
+          new Date().toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+          }),
+        );
+      } else {
+        setRows([]);
+        setTotalIncidents(0);
+        setMatchingIncidents(0);
+      }
       const [who, pol] = await Promise.allSettled([
         request("/v1/tenant", { cache: "no-store" }),
         request("/v1/escalation-policies", { cache: "no-store" }),
@@ -605,6 +881,13 @@ export default function Home() {
       if (Array.isArray(g))
         setNavGroupsClosed(g.filter((x: unknown) => typeof x === "string"));
     } catch {}
+    try {
+      const d = JSON.parse(
+        localStorage.getItem("relayops.dismissedDupes") || "[]",
+      );
+      if (Array.isArray(d))
+        setDismissed(d.filter((x: unknown) => typeof x === "string"));
+    } catch {}
     if (stored) setAuthReady(true);
   }, [refresh]);
   useEffect(() => {
@@ -614,11 +897,10 @@ export default function Home() {
       return () => window.clearInterval(t);
     }
   }, [loginRequired, refresh]);
-  const canCreate = ["owner", "admin", "responder", "integration"].includes(
-      role,
-    ),
-    canRespond = ["owner", "admin", "responder"].includes(role),
-    canManage = ["owner", "admin"].includes(role);
+  const can = (id: string) => !!perms && perms.capabilities.includes(id);
+  const isAdmin = ["owner", "admin"].includes(role);
+  const canCreate = can("relays.create"),
+    canRespond = can("relays.respond");
   const toggleNavGroup = (g: string) => {
     setNavGroupsClosed((cur) => {
       const next = cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g];
@@ -929,6 +1211,7 @@ export default function Home() {
     }
   };
   const signOut = async () => {
+    setPerms(null);
     try {
       await request("/v1/auth/logout", { method: "POST" }, "");
     } catch {}
@@ -1029,7 +1312,7 @@ export default function Home() {
   const openAccess = async () => {
     setAccess(true);
     setSecret("");
-    if (!canManage) return;
+    if (!can("access.keys")) return;
     try {
       const r = await request("/v1/api-keys");
       setKeys(r.api_keys || []);
@@ -1040,8 +1323,8 @@ export default function Home() {
   const openUsers = async () => {
     setNavActive("users");
     setPage("users");
-    if (!canManage) {
-      ping("User and channel configuration requires owner or admin access");
+    if (!can("users.manage")) {
+      ping("User and channel configuration is not permitted for your role");
       return;
     }
     try {
@@ -1058,7 +1341,7 @@ export default function Home() {
   const openPolicies = async () => {
     setNavActive("policies");
     setPage("policies");
-    if (!canManage) return;
+    if (!can("routes.manage")) return;
     try {
       const [u, s] = await Promise.all([
         request("/v1/notification-users"),
@@ -1071,19 +1354,21 @@ export default function Home() {
     }
   };
   const openSchedules = async () => {
-    if (!canManage) {
+    if (!can("schedules.manage")) {
       ping("On-call schedules require owner or admin access");
       return;
     }
     setNavActive("schedules");
     setPage("schedules");
     try {
-      const [r, u] = await Promise.all([
+      const [r, u] = await Promise.allSettled([
         request("/v1/schedules"),
         request("/v1/notification-users"),
       ]);
-      setSchedules(r.schedules || []);
-      setUsers(u.users || []);
+      if (r.status === "rejected") throw r.reason;
+      setSchedules(r.value.schedules || []);
+      if (u.status === "fulfilled") setUsers(u.value.users || []);
+      void loadOnCallNow(r.value.schedules || []);
     } catch (e) {
       ping((e as Error).message);
     }
@@ -1165,8 +1450,8 @@ export default function Home() {
   const openDeliveries = async () => {
     setNavActive("deliveries");
     setPage("deliveries");
-    if (!canManage) {
-      ping("Delivery queue requires owner or admin access");
+    if (!can("deliveries.view")) {
+      ping("Delivery queue is not permitted for your role");
       return;
     }
     try {
@@ -1191,6 +1476,7 @@ export default function Home() {
   };
   const loadAnalytics = useCallback(async () => {
     if (!key && !role) return;
+    if (perms && !perms.capabilities.includes("analytics.counts")) return;
     try {
       const r: AnalyticsCounts = await request("/v1/analytics/incidents", {
         cache: "no-store",
@@ -1202,7 +1488,7 @@ export default function Home() {
     } catch (e) {
       ping(`Could not load analysis: ${(e as Error).message}`);
     }
-  }, [key, role, query, request]);
+  }, [key, role, perms, query, request]);
   useEffect(() => {
     if (
       (page !== "analysis" && page !== "incidents") ||
@@ -1216,6 +1502,7 @@ export default function Home() {
   }, [page, key, role, livePaused, loadAnalytics]);
   const loadPerformance = useCallback(async () => {
     if (!key && !role) return;
+    if (perms && !perms.capabilities.includes("analytics.performance")) return;
     try {
       const r: Performance = await request(
         `/v1/analytics/performance${perfDays ? `?days=${perfDays}` : ""}`,
@@ -1225,7 +1512,7 @@ export default function Home() {
     } catch (e) {
       ping(`Could not load performance: ${(e as Error).message}`);
     }
-  }, [key, role, perfDays, request]);
+  }, [key, role, perms, perfDays, request]);
   useEffect(() => {
     if (page !== "analysis") return;
     loadPerformance();
@@ -1461,8 +1748,8 @@ export default function Home() {
   const openIntegrations = async () => {
     setNavActive("integrations");
     setPage("integrations");
-    if (!canManage) {
-      ping("Connection configuration requires owner or admin access");
+    if (!can("connections.manage")) {
+      ping("Connection configuration is not permitted for your role");
       return;
     }
     try {
@@ -1933,6 +2220,523 @@ export default function Home() {
       ping((e as Error).message);
     }
   };
+  const loadIntelligence = useCallback(
+    async (tab?: IntelTab) => {
+      if (!key && !role) return;
+      const which = tab || intelTab;
+      setIntelBusy(true);
+      try {
+        const q = `hours=${intelHours}&sensitivity=${intelSens}`;
+        if (which === "duplicates") {
+          const [d, m] = await Promise.all([
+            request(`/v1/intelligence/duplicates?${q}`, { cache: "no-store" }),
+            request("/v1/intelligence/merged?days=7", { cache: "no-store" }),
+          ]);
+          setDupes(d);
+          setMergedList(m.merged || []);
+        } else if (which === "groups") {
+          setGroupsRes(
+            await request(`/v1/intelligence/groups?${q}&mode=${groupMode}`, {
+              cache: "no-store",
+            }),
+          );
+        } else {
+          setAnomalyRes(
+            await request(`/v1/intelligence/anomalies?hours=${intelHours}`, {
+              cache: "no-store",
+            }),
+          );
+        }
+      } catch (e) {
+        ping(`Could not scan relays: ${(e as Error).message}`);
+      } finally {
+        setIntelBusy(false);
+      }
+    },
+    [key, role, intelTab, intelHours, intelSens, groupMode, request],
+  );
+  useEffect(() => {
+    if (page !== "intelligence") return;
+    loadIntelligence();
+  }, [page, intelTab, intelHours, intelSens, groupMode, loadIntelligence]);
+  const mergeCluster = async (c: DupCluster) => {
+    const n = c.duplicates.length;
+    if (
+      !window.confirm(
+        `Merge ${n} duplicate relay${n > 1 ? "s" : ""} into ${c.primary.incident_number}? The duplicates are hidden and resolved, not deleted, and you can unmerge them later.`,
+      )
+    )
+      return;
+    setIntelBusy(true);
+    try {
+      await request(`/v1/incidents/${c.primary.id}/merge`, {
+        method: "POST",
+        body: JSON.stringify({
+          duplicate_ids: c.duplicates.map((d) => d.relay.id),
+        }),
+      });
+      ping(`Merged ${n} into ${c.primary.incident_number}`);
+      await refresh();
+      await loadIntelligence("duplicates");
+    } catch (err) {
+      ping((err as Error).message);
+    } finally {
+      setIntelBusy(false);
+    }
+  };
+  const unmergeRelay = async (m: MergedRow) => {
+    setIntelBusy(true);
+    try {
+      await request(`/v1/incidents/${m.id}/unmerge`, { method: "POST" });
+      ping(`${m.incident_number} unmerged and reopened`);
+      await refresh();
+      await loadIntelligence("duplicates");
+    } catch (err) {
+      ping((err as Error).message);
+    } finally {
+      setIntelBusy(false);
+    }
+  };
+  const dismissCluster = (c: DupCluster) =>
+    setDismissed((cur) => {
+      const next = [...cur, clusterKey(c)].slice(-200);
+      try {
+        localStorage.setItem("relayops.dismissedDupes", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  const restoreDismissed = () => {
+    setDismissed([]);
+    try {
+      localStorage.removeItem("relayops.dismissedDupes");
+    } catch {}
+  };
+  const loadRules = async () => {
+    try {
+      const r = await request("/v1/relay-group-rules", { cache: "no-store" });
+      setGroupRules(r.rules || []);
+    } catch (e) {
+      ping((e as Error).message);
+    }
+  };
+  const openRules = async () => {
+    setRuleDraft(null);
+    setRulesModal(true);
+    await loadRules();
+  };
+  const afterRuleChange = async () => {
+    await loadRules();
+    if (
+      page === "intelligence" &&
+      intelTab === "groups" &&
+      groupMode === "rules"
+    )
+      await loadIntelligence("groups");
+  };
+  const saveRule = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!ruleDraft) return;
+    const body = {
+      name: ruleDraft.name.trim(),
+      enabled: ruleDraft.enabled,
+      group_label: ruleDraft.group_label.trim(),
+      conditions: ruleDraft.conditions.map((c) => ({
+        field: c.field.trim(),
+        op: c.op,
+        value: c.value.trim(),
+      })),
+    };
+    try {
+      if (ruleDraft.id)
+        await request(`/v1/relay-group-rules/${ruleDraft.id}`, {
+          method: "PUT",
+          body: JSON.stringify(body),
+        });
+      else
+        await request("/v1/relay-group-rules", {
+          method: "POST",
+          body: JSON.stringify(body),
+        });
+      setRuleDraft(null);
+      ping("Rule saved");
+      await afterRuleChange();
+    } catch (err) {
+      ping((err as Error).message);
+    }
+  };
+  const toggleRule = async (r: GroupRule) => {
+    try {
+      await request(`/v1/relay-group-rules/${r.id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          name: r.name,
+          enabled: !r.enabled,
+          group_label: r.group_label,
+          conditions: r.conditions,
+        }),
+      });
+      await afterRuleChange();
+    } catch (err) {
+      ping((err as Error).message);
+    }
+  };
+  const deleteRule = async (r: GroupRule) => {
+    if (!window.confirm(`Delete the rule "${r.name}"?`)) return;
+    try {
+      await request(`/v1/relay-group-rules/${r.id}`, { method: "DELETE" });
+      ping("Rule deleted");
+      await afterRuleChange();
+    } catch (err) {
+      ping((err as Error).message);
+    }
+  };
+  const moveRule = async (r: GroupRule, delta: number) => {
+    const ids = groupRules.map((x) => x.id);
+    const i = ids.indexOf(r.id),
+      j = i + delta;
+    if (j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    try {
+      await request("/v1/relay-group-rules/reorder", {
+        method: "POST",
+        body: JSON.stringify({ ids }),
+      });
+      await afterRuleChange();
+    } catch (err) {
+      ping((err as Error).message);
+    }
+  };
+  const setDraftCondition = (index: number, patch: Partial<RuleCondition>) =>
+    setRuleDraft((d) =>
+      d
+        ? {
+            ...d,
+            conditions: d.conditions.map((c, i) =>
+              i === index ? { ...c, ...patch } : c,
+            ),
+          }
+        : d,
+    );
+  const loadOnCallNow = async (list: OnCallSchedule[]) => {
+    const next: Record<string, OnCallNow> = {};
+    await Promise.all(
+      list.map(async (sc) => {
+        try {
+          next[sc.id] = await request(`/v1/schedules/${sc.id}/on-call`, {
+            cache: "no-store",
+          });
+        } catch {}
+      }),
+    );
+    setOnCallNow(next);
+  };
+  const openPlanner = (sc: OnCallSchedule) => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    d.setHours(9, 0, 0, 0);
+    setPlanSchedule(sc);
+    setPlanResult(null);
+    setPlanSlots([]);
+    setPlanForm({
+      starts: toLocalInput(d),
+      weeks: 4,
+      shiftHours: 24,
+      method: "balanced",
+      minRest: 24,
+      members: [...sc.members],
+    });
+  };
+  const closePlanner = () => {
+    setPlanSchedule(null);
+    setPlanResult(null);
+    setPlanSlots([]);
+  };
+  const generatePlan = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!planSchedule) return;
+    setPlanBusy(true);
+    try {
+      const r: PlanResult = await request(
+        `/v1/schedules/${planSchedule.id}/plan`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            starts_at: new Date(planForm.starts).toISOString(),
+            weeks: planForm.weeks,
+            shift_hours: planForm.shiftHours,
+            method: planForm.method,
+            members: planForm.members,
+            min_rest_hours: planForm.minRest,
+          }),
+        },
+      );
+      setPlanResult(r);
+      setPlanSlots(r.slots);
+    } catch (err) {
+      ping((err as Error).message);
+    } finally {
+      setPlanBusy(false);
+    }
+  };
+  const changePlanSlot = (index: number, handle: string) =>
+    setPlanSlots((cur) =>
+      cur.map((x) =>
+        x.index === index ? { ...x, handle: handle || null } : x,
+      ),
+    );
+  const planTotals = () =>
+    planResult
+      ? planResult.members.map((m) => {
+          const mine = planSlots.filter((x) => x.handle === m.handle);
+          const hours = mine.reduce(
+            (t, x) => t + hoursBetween(x.starts_at, x.ends_at),
+            0,
+          );
+          return {
+            ...m,
+            shifts: mine.length,
+            planned_hours: hours,
+            final_hours: m.initial_hours + hours,
+          };
+        })
+      : [];
+  const applyPlan = async (allowConflicts = false) => {
+    if (!planSchedule || !planResult) return;
+    const chosen = planSlots.filter((x) => x.handle);
+    const empty = planSlots.length - chosen.length;
+    if (
+      !allowConflicts &&
+      !window.confirm(
+        `Apply ${chosen.length} shifts to ${planSchedule.name}?${planResult.replaces ? ` This replaces ${planResult.replaces} existing shift${planResult.replaces === 1 ? "" : "s"} in the same period.` : ""}${empty ? ` ${empty} unassigned shift${empty === 1 ? "" : "s"} will keep using the rotation.` : ""} Nothing outside ${fmtWhen(planResult.starts_at)} to ${fmtWhen(planResult.ends_at)} changes.`,
+      )
+    )
+      return;
+    setPlanBusy(true);
+    try {
+      const r = await request(`/v1/schedules/${planSchedule.id}/plan/apply`, {
+        method: "POST",
+        body: JSON.stringify({
+          shifts: chosen.map((x) => ({
+            handle: x.handle,
+            starts_at: x.starts_at,
+            ends_at: x.ends_at,
+          })),
+          replace_from: planResult.starts_at,
+          replace_to: planResult.ends_at,
+          allow_conflicts: allowConflicts,
+        }),
+      });
+      ping(
+        `Applied ${r.applied} shifts${r.replaced ? ` (replaced ${r.replaced})` : ""}`,
+      );
+      const sc = planSchedule;
+      closePlanner();
+      await loadOnCallNow(schedules.length ? schedules : [sc]);
+    } catch (err) {
+      const msg = (err as Error).message;
+      if (!allowConflicts && /time off/.test(msg)) {
+        setPlanBusy(false);
+        if (window.confirm(`${msg}\n\nApply anyway?`)) await applyPlan(true);
+        return;
+      }
+      ping(msg);
+    } finally {
+      setPlanBusy(false);
+    }
+  };
+  const openShifts = async (sc: OnCallSchedule) => {
+    setShiftsSchedule(sc);
+    setShiftRows([]);
+    try {
+      const r = await request(`/v1/schedules/${sc.id}/shifts`, {
+        cache: "no-store",
+      });
+      setShiftRows(r.shifts || []);
+    } catch (e) {
+      ping((e as Error).message);
+    }
+  };
+  const reloadShifts = async () => {
+    if (!shiftsSchedule) return;
+    const r = await request(`/v1/schedules/${shiftsSchedule.id}/shifts`, {
+      cache: "no-store",
+    });
+    setShiftRows(r.shifts || []);
+    await loadOnCallNow(schedules);
+  };
+  const changeShift = async (
+    row: ShiftRow,
+    handle: string,
+    allowConflicts = false,
+  ) => {
+    if (!shiftsSchedule || handle === row.handle) return;
+    try {
+      await request(`/v1/schedules/${shiftsSchedule.id}/shifts/${row.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ handle, allow_conflicts: allowConflicts }),
+      });
+      ping(`${handle} now works that shift`);
+      await reloadShifts();
+    } catch (err) {
+      const msg = (err as Error).message;
+      if (
+        !allowConflicts &&
+        /time off|away/.test(msg) &&
+        window.confirm(`${msg}\n\nAssign anyway?`)
+      ) {
+        await changeShift(row, handle, true);
+        return;
+      }
+      ping(msg);
+    }
+  };
+  const removeShift = async (row: ShiftRow) => {
+    if (
+      !shiftsSchedule ||
+      !window.confirm(
+        `Remove ${row.handle}'s shift? The rotation decides who is on call for that period.`,
+      )
+    )
+      return;
+    try {
+      await request(`/v1/schedules/${shiftsSchedule.id}/shifts/${row.id}`, {
+        method: "DELETE",
+      });
+      ping("Shift removed");
+      await reloadShifts();
+    } catch (err) {
+      ping((err as Error).message);
+    }
+  };
+  const loadAway = async () => {
+    try {
+      const r = await request("/v1/unavailability?days=180", {
+        cache: "no-store",
+      });
+      setAwayRows(r.unavailability || []);
+    } catch (e) {
+      ping((e as Error).message);
+    }
+  };
+  const openAway = async () => {
+    const from = new Date();
+    from.setMinutes(0, 0, 0);
+    from.setHours(from.getHours() + 1);
+    setAwayForm({
+      handle: isAdmin ? "" : myResp?.handle || "",
+      from: toLocalInput(from),
+      to: "",
+      reason: "",
+    });
+    setAwayModal(true);
+    await loadAway();
+  };
+  const addAway = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    try {
+      await request("/v1/unavailability", {
+        method: "POST",
+        body: JSON.stringify({
+          handle: awayForm.handle,
+          starts_at: new Date(awayForm.from).toISOString(),
+          ends_at: new Date(awayForm.to).toISOString(),
+          reason: awayForm.reason,
+        }),
+      });
+      ping("Time off recorded");
+      setAwayForm({ ...awayForm, to: "", reason: "" });
+      await loadAway();
+    } catch (err) {
+      ping((err as Error).message);
+    }
+  };
+  const removeAway = async (a: AwayRow) => {
+    try {
+      await request(`/v1/unavailability/${a.id}`, { method: "DELETE" });
+      ping("Time off removed");
+      await loadAway();
+    } catch (err) {
+      ping((err as Error).message);
+    }
+  };
+  const loadPermissions = async () => {
+    try {
+      const m: PermMatrix = await request("/v1/permissions", {
+        cache: "no-store",
+      });
+      setPermMatrix(m);
+      setPermDraft({});
+    } catch (e) {
+      ping((e as Error).message);
+    }
+  };
+  const openPermissions = async () => {
+    setNavActive("permissions");
+    setPage("permissions");
+    await loadPermissions();
+  };
+  const cellValue = (c: PermCapability, r: string) => {
+    const k = `${r}|${c.id}`;
+    return k in permDraft ? permDraft[k] : c.effective[r];
+  };
+  const toggleCell = (c: PermCapability, r: string) => {
+    const k = `${r}|${c.id}`;
+    const next = !cellValue(c, r);
+    setPermDraft((cur) => {
+      const copy = { ...cur };
+      if (next === c.effective[r]) delete copy[k];
+      else copy[k] = next;
+      return copy;
+    });
+  };
+  const missingNeeds = (c: PermCapability, r: string) =>
+    permMatrix
+      ? c.requires
+          .map((q) => permMatrix.capabilities.find((x) => x.id === q))
+          .filter((x): x is PermCapability => !!x && !cellValue(x, r))
+          .map((x) => x.label)
+      : [];
+  const savePermissions = async () => {
+    const changes = Object.entries(permDraft).map(([k, allowed]) => {
+      const [r, capability] = k.split("|");
+      return { role: r, capability, allowed };
+    });
+    if (!changes.length) return;
+    setPermBusy(true);
+    try {
+      const m: PermMatrix = await request("/v1/permissions", {
+        method: "PUT",
+        body: JSON.stringify({ changes }),
+      });
+      setPermMatrix(m);
+      setPermDraft({});
+      ping(`Saved ${changes.length} change${changes.length === 1 ? "" : "s"}`);
+      await refresh();
+    } catch (err) {
+      ping((err as Error).message);
+    } finally {
+      setPermBusy(false);
+    }
+  };
+  const resetPermissions = async () => {
+    if (
+      !window.confirm(
+        "Reset every role to the default permissions? All custom changes are removed.",
+      )
+    )
+      return;
+    setPermBusy(true);
+    try {
+      await request("/v1/permissions/reset", { method: "POST" });
+      ping("Permissions reset to the defaults");
+      await loadPermissions();
+      await refresh();
+    } catch (err) {
+      ping((err as Error).message);
+    } finally {
+      setPermBusy(false);
+    }
+  };
   const renderPreview = () => {
     if (!editingConnector) return null;
     let parsed: unknown;
@@ -2389,170 +3193,216 @@ export default function Home() {
             {navCollapsed ? "»" : "«"}
           </button>
         </div>
-        <button
-          type="button"
-          className="navgroup"
-          aria-expanded={!navGroupsClosed.includes("Operations")}
-          title={
-            navGroupsClosed.includes("Operations")
-              ? "Show Operations"
-              : "Hide Operations"
-          }
-          onClick={() => toggleNavGroup("Operations")}
-        >
-          <span>Operations</span>
-          <i aria-hidden="true">
-            {navGroupsClosed.includes("Operations") ? "▸" : "▾"}
-          </i>
-        </button>
-        <div
-          className="navgroup-items"
-          hidden={navGroupsClosed.includes("Operations")}
-        >
-          <button
-            className={`navitem ${navActive === "incidents" ? "active" : ""}`}
-            aria-label="Relay desk"
-            title="Relay desk"
-            onClick={() => {
-              setNavActive("incidents");
-              setPage("incidents");
-            }}
-          >
-            ▦ <span>Relay desk</span>
-          </button>
-          <button
-            className="navitem"
-            aria-label="New relay"
-            title="New relay"
-            disabled={!canCreate}
-            onClick={() => {
-              setNavActive("create");
-              setModal("incident");
-            }}
-          >
-            ＋ <span>New relay</span>
-          </button>
-          <button
-            className="navitem"
-            aria-label="Demo flow"
-            title="Demo flow: rehearse a relay without notifying anyone"
-            disabled={!canRespond}
-            onClick={() => {
-              setNavActive("test");
-              setModal("test");
-            }}
-          >
-            ⇄ <span>Demo flow</span>
-          </button>
-        </div>
-        <button
-          type="button"
-          className="navgroup"
-          aria-expanded={!navGroupsClosed.includes("Insights")}
-          title={
-            navGroupsClosed.includes("Insights")
-              ? "Show Insights"
-              : "Hide Insights"
-          }
-          onClick={() => toggleNavGroup("Insights")}
-        >
-          <span>Insights</span>
-          <i aria-hidden="true">
-            {navGroupsClosed.includes("Insights") ? "▸" : "▾"}
-          </i>
-        </button>
-        <div
-          className="navgroup-items"
-          hidden={navGroupsClosed.includes("Insights")}
-        >
-          <button
-            className={`navitem ${navActive === "analysis" ? "active" : ""}`}
-            title="Analysis"
-            onClick={() => {
-              setNavActive("analysis");
-              setPage("analysis");
-            }}
-          >
-            ▤ <span>Analysis</span>
-          </button>
-        </div>
-        <button
-          type="button"
-          className="navgroup"
-          aria-expanded={!navGroupsClosed.includes("People")}
-          title={
-            navGroupsClosed.includes("People") ? "Show People" : "Hide People"
-          }
-          onClick={() => toggleNavGroup("People")}
-        >
-          <span>People</span>
-          <i aria-hidden="true">
-            {navGroupsClosed.includes("People") ? "▸" : "▾"}
-          </i>
-        </button>
-        <div
-          className="navgroup-items"
-          hidden={navGroupsClosed.includes("People")}
-        >
-          <button
-            className={`navitem ${navActive === "users" ? "active" : ""}`}
-            title="Users & channels"
-            onClick={openUsers}
-          >
-            ♙ <span>Users & channels</span>
-          </button>
-          {canManage && (
+        {(can("relays.view") || can("relays.create") || can("relays.demo")) && (
+          <>
             <button
-              className={`navitem ${navActive === "schedules" ? "active" : ""}`}
-              title="On-call schedules"
-              onClick={openSchedules}
+              type="button"
+              className="navgroup"
+              aria-expanded={!navGroupsClosed.includes("Operations")}
+              title={
+                navGroupsClosed.includes("Operations")
+                  ? "Show Operations"
+                  : "Hide Operations"
+              }
+              onClick={() => toggleNavGroup("Operations")}
             >
-              ◷ <span>On-call schedules</span>
+              <span>Operations</span>
+              <i aria-hidden="true">
+                {navGroupsClosed.includes("Operations") ? "▸" : "▾"}
+              </i>
             </button>
-          )}
-        </div>
-        <button
-          type="button"
-          className="navgroup"
-          aria-expanded={!navGroupsClosed.includes("Routing")}
-          title={
-            navGroupsClosed.includes("Routing")
-              ? "Show Routing"
-              : "Hide Routing"
-          }
-          onClick={() => toggleNavGroup("Routing")}
-        >
-          <span>Routing</span>
-          <i aria-hidden="true">
-            {navGroupsClosed.includes("Routing") ? "▸" : "▾"}
-          </i>
-        </button>
-        <div
-          className="navgroup-items"
-          hidden={navGroupsClosed.includes("Routing")}
-        >
-          <button
-            className={`navitem ${navActive === "policies" ? "active" : ""}`}
-            title="Relay routes"
-            onClick={openPolicies}
-          >
-            ⇧ <span>Relay routes</span>
-          </button>
-          <button
-            className={`navitem ${navActive === "deliveries" ? "active" : ""}`}
-            title="Notification deliveries"
-            onClick={openDeliveries}
-          >
-            ↗ <span>Notification deliveries</span>
-          </button>
-          <button
-            className={`navitem ${navActive === "integrations" ? "active" : ""}`}
-            title="Connections"
-            onClick={openIntegrations}
-          >
-            ◈ <span>Connections</span>
-          </button>
-        </div>
+            <div
+              className="navgroup-items"
+              hidden={navGroupsClosed.includes("Operations")}
+            >
+              {can("relays.view") && (
+                <button
+                  className={`navitem ${navActive === "incidents" ? "active" : ""}`}
+                  aria-label="Relay desk"
+                  title="Relay desk"
+                  onClick={() => {
+                    setNavActive("incidents");
+                    setPage("incidents");
+                  }}
+                >
+                  ▦ <span>Relay desk</span>
+                </button>
+              )}
+              {can("relays.create") && (
+                <button
+                  className="navitem"
+                  aria-label="New relay"
+                  title="New relay"
+                  onClick={() => {
+                    setNavActive("create");
+                    setModal("incident");
+                  }}
+                >
+                  ＋ <span>New relay</span>
+                </button>
+              )}
+              {can("relays.demo") && (
+                <button
+                  className="navitem"
+                  aria-label="Demo flow"
+                  title="Demo flow: rehearse a relay without notifying anyone"
+                  onClick={() => {
+                    setNavActive("test");
+                    setModal("test");
+                  }}
+                >
+                  ⇄ <span>Demo flow</span>
+                </button>
+              )}
+            </div>
+          </>
+        )}
+        {(can("analytics.performance") || can("intelligence.view")) && (
+          <>
+            <button
+              type="button"
+              className="navgroup"
+              aria-expanded={!navGroupsClosed.includes("Insights")}
+              title={
+                navGroupsClosed.includes("Insights")
+                  ? "Show Insights"
+                  : "Hide Insights"
+              }
+              onClick={() => toggleNavGroup("Insights")}
+            >
+              <span>Insights</span>
+              <i aria-hidden="true">
+                {navGroupsClosed.includes("Insights") ? "▸" : "▾"}
+              </i>
+            </button>
+            <div
+              className="navgroup-items"
+              hidden={navGroupsClosed.includes("Insights")}
+            >
+              {can("analytics.performance") && (
+                <button
+                  className={`navitem ${navActive === "analysis" ? "active" : ""}`}
+                  title="Analysis"
+                  onClick={() => {
+                    setNavActive("analysis");
+                    setPage("analysis");
+                  }}
+                >
+                  ▤ <span>Analysis</span>
+                </button>
+              )}
+              {can("intelligence.view") && (
+                <button
+                  className={`navitem ${navActive === "intelligence" ? "active" : ""}`}
+                  title="Intelligence: duplicates, groups, and anomalies"
+                  onClick={() => {
+                    setNavActive("intelligence");
+                    setPage("intelligence");
+                  }}
+                >
+                  ◈ <span>Intelligence</span>
+                </button>
+              )}
+            </div>
+          </>
+        )}
+        {(can("users.manage") || can("schedules.manage")) && (
+          <>
+            <button
+              type="button"
+              className="navgroup"
+              aria-expanded={!navGroupsClosed.includes("People")}
+              title={
+                navGroupsClosed.includes("People")
+                  ? "Show People"
+                  : "Hide People"
+              }
+              onClick={() => toggleNavGroup("People")}
+            >
+              <span>People</span>
+              <i aria-hidden="true">
+                {navGroupsClosed.includes("People") ? "▸" : "▾"}
+              </i>
+            </button>
+            <div
+              className="navgroup-items"
+              hidden={navGroupsClosed.includes("People")}
+            >
+              {can("users.manage") && (
+                <button
+                  className={`navitem ${navActive === "users" ? "active" : ""}`}
+                  title="Users & channels"
+                  onClick={openUsers}
+                >
+                  ♙ <span>Users & channels</span>
+                </button>
+              )}
+              {can("schedules.manage") && (
+                <button
+                  className={`navitem ${navActive === "schedules" ? "active" : ""}`}
+                  title="On-call schedules"
+                  onClick={openSchedules}
+                >
+                  ◷ <span>On-call schedules</span>
+                </button>
+              )}
+            </div>
+          </>
+        )}
+        {(can("routes.manage") ||
+          can("deliveries.view") ||
+          can("connections.manage")) && (
+          <>
+            <button
+              type="button"
+              className="navgroup"
+              aria-expanded={!navGroupsClosed.includes("Routing")}
+              title={
+                navGroupsClosed.includes("Routing")
+                  ? "Show Routing"
+                  : "Hide Routing"
+              }
+              onClick={() => toggleNavGroup("Routing")}
+            >
+              <span>Routing</span>
+              <i aria-hidden="true">
+                {navGroupsClosed.includes("Routing") ? "▸" : "▾"}
+              </i>
+            </button>
+            <div
+              className="navgroup-items"
+              hidden={navGroupsClosed.includes("Routing")}
+            >
+              {can("routes.manage") && (
+                <button
+                  className={`navitem ${navActive === "policies" ? "active" : ""}`}
+                  title="Relay routes"
+                  onClick={openPolicies}
+                >
+                  ⇧ <span>Relay routes</span>
+                </button>
+              )}
+              {can("deliveries.view") && (
+                <button
+                  className={`navitem ${navActive === "deliveries" ? "active" : ""}`}
+                  title="Notification deliveries"
+                  onClick={openDeliveries}
+                >
+                  ↗ <span>Notification deliveries</span>
+                </button>
+              )}
+              {can("connections.manage") && (
+                <button
+                  className={`navitem ${navActive === "integrations" ? "active" : ""}`}
+                  title="Connections"
+                  onClick={openIntegrations}
+                >
+                  ◈ <span>Connections</span>
+                </button>
+              )}
+            </div>
+          </>
+        )}
         <button
           type="button"
           className="navgroup"
@@ -2573,7 +3423,7 @@ export default function Home() {
           className="navgroup-items"
           hidden={navGroupsClosed.includes("Administration")}
         >
-          {role === "owner" && (
+          {can("tenants.manage") && (
             <button
               className={`navitem ${navActive === "tenants" ? "active" : ""}`}
               title="Tenants"
@@ -2591,16 +3441,27 @@ export default function Home() {
               ♙ <span>Account & sessions</span>
             </button>
           )}
-          <button
-            className="navitem"
-            title="Access & roles"
-            onClick={() => {
-              setNavActive("access");
-              openAccess();
-            }}
-          >
-            ⚿ <span>Access & roles</span>
-          </button>
+          {can("access.keys") && (
+            <button
+              className="navitem"
+              title="Access & roles"
+              onClick={() => {
+                setNavActive("access");
+                openAccess();
+              }}
+            >
+              ⚿ <span>Access & roles</span>
+            </button>
+          )}
+          {can("permissions.view") && (
+            <button
+              className={`navitem ${navActive === "permissions" ? "active" : ""}`}
+              title="Roles & permissions"
+              onClick={openPermissions}
+            >
+              ⚿ <span>Roles & permissions</span>
+            </button>
+          )}
           <button
             className="navitem"
             title="Settings"
@@ -2705,7 +3566,27 @@ export default function Home() {
             </button>
           </div>
         </header>
-        {page === "incidents" && (
+        {role && !perms && permsFailed && (
+          <div className="notice">
+            Could not load your permissions, so the menu is hidden.{" "}
+            <button
+              type="button"
+              className="linklike"
+              onClick={() => refresh()}
+            >
+              Retry
+            </button>
+          </div>
+        )}
+        {page === "incidents" && perms && !can("relays.view") && (
+          <section className="panel">
+            <div className="empty">
+              Your role does not have permission to see relays. An owner can
+              change this under Roles & permissions.
+            </div>
+          </section>
+        )}
+        {page === "incidents" && can("relays.view") && (
           <>
             <section className="heading">
               <div>
@@ -3174,6 +4055,692 @@ export default function Home() {
             </section>
           </>
         )}
+        {page === "intelligence" && (
+          <section className="panel settings-page intelligence-page">
+            <div className="heading">
+              <div>
+                <h2>Relay intelligence</h2>
+                <p>
+                  Finds duplicate relays, groups related ones, and flags unusual
+                  activity. Everything here is a suggestion: nothing changes
+                  until you act on it. Matching compares wording, not meaning,
+                  so it will miss relays that describe the same problem in
+                  different words.
+                </p>
+              </div>
+              <div className="refresh-control">
+                <label className="rows-per-page">
+                  Look back{" "}
+                  <select
+                    className="control"
+                    aria-label="Look back"
+                    value={intelHours}
+                    onChange={(e) => setIntelHours(Number(e.target.value))}
+                  >
+                    {[
+                      [6, "6 hours"],
+                      [24, "24 hours"],
+                      [72, "3 days"],
+                      [168, "7 days"],
+                    ].map(([v, l]) => (
+                      <option key={v} value={v}>
+                        {l}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {intelTab !== "anomalies" && (
+                  <label className="rows-per-page">
+                    Sensitivity{" "}
+                    <select
+                      className="control"
+                      aria-label="Sensitivity"
+                      value={intelSens}
+                      onChange={(e) =>
+                        setIntelSens(
+                          e.target.value as "strict" | "balanced" | "loose",
+                        )
+                      }
+                    >
+                      <option value="strict">Strict</option>
+                      <option value="balanced">Balanced</option>
+                      <option value="loose">Loose</option>
+                    </select>
+                  </label>
+                )}
+                <button
+                  className="btn"
+                  disabled={intelBusy}
+                  onClick={() => loadIntelligence()}
+                >
+                  {intelBusy ? "Scanning…" : "↻ Rescan"}
+                </button>
+              </div>
+            </div>
+            <div
+              className="seg tabs"
+              role="tablist"
+              aria-label="Intelligence views"
+            >
+              {(
+                [
+                  [
+                    "duplicates",
+                    "Duplicates",
+                    dupes
+                      ? dupes.clusters.filter(
+                          (c) => !dismissed.includes(clusterKey(c)),
+                        ).length
+                      : null,
+                  ],
+                  [
+                    "groups",
+                    "Groups",
+                    groupsRes ? groupsRes.groups.length : null,
+                  ],
+                  [
+                    "anomalies",
+                    "Anomalies",
+                    anomalyRes ? anomalyRes.anomalies.length : null,
+                  ],
+                ] as [IntelTab, string, number | null][]
+              ).map(([t, l, n]) => (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={intelTab === t}
+                  className={`btn ${intelTab === t ? "primary" : ""}`}
+                  key={t}
+                  onClick={() => setIntelTab(t)}
+                >
+                  {l}
+                  {n !== null ? ` (${n})` : ""}
+                </button>
+              ))}
+            </div>
+            {intelTab === "duplicates" && (
+              <div className="intel-pane">
+                <p className="intel-help">
+                  Relays with the same service and near-identical titles,
+                  created close together, with identical numbers. Different
+                  hosts or values are never suggested as duplicates. Merging
+                  hides the duplicates and stops their escalation; nothing is
+                  deleted and you can unmerge.
+                </p>
+                {!dupes ? (
+                  <div className="empty">Scanning…</div>
+                ) : (
+                  (() => {
+                    const visibleClusters = dupes.clusters.filter(
+                      (c) => !dismissed.includes(clusterKey(c)),
+                    );
+                    return (
+                      <>
+                        {visibleClusters.length ? (
+                          visibleClusters.map((c) => (
+                            <article className="intel-card" key={clusterKey(c)}>
+                              <div className="intel-card-head">
+                                <div>
+                                  <strong>{c.primary.title}</strong>
+                                  <small>
+                                    Keep{" "}
+                                    <button
+                                      type="button"
+                                      className="linklike"
+                                      onClick={() => viewRelay(c.primary.id)}
+                                    >
+                                      {c.primary.incident_number}
+                                    </button>{" "}
+                                    · {c.primary.service || "no service"} ·{" "}
+                                    {c.primary.severity} · the earliest of{" "}
+                                    {c.duplicates.length + 1}
+                                  </small>
+                                </div>
+                                <div className="intel-actions">
+                                  <button
+                                    className="btn primary"
+                                    disabled={!canRespond || intelBusy}
+                                    title={
+                                      !canRespond
+                                        ? "Your role does not have this permission"
+                                        : undefined
+                                    }
+                                    onClick={() => mergeCluster(c)}
+                                  >
+                                    Merge {c.duplicates.length} into{" "}
+                                    {c.primary.incident_number}
+                                  </button>
+                                  <button
+                                    className="btn"
+                                    onClick={() => dismissCluster(c)}
+                                    title="Hide this suggestion on this device"
+                                  >
+                                    Not duplicates
+                                  </button>
+                                </div>
+                              </div>
+                              <ul className="intel-members">
+                                {c.duplicates.map((d) => (
+                                  <li key={d.relay.id}>
+                                    <button
+                                      type="button"
+                                      className="linklike"
+                                      onClick={() => viewRelay(d.relay.id)}
+                                    >
+                                      {d.relay.incident_number}
+                                    </button>
+                                    <span>{d.relay.title}</span>
+                                    <small>
+                                      {d.relay.source || "no source"} ·{" "}
+                                      {Math.round(d.similarity * 100)}% alike
+                                    </small>
+                                  </li>
+                                ))}
+                              </ul>
+                            </article>
+                          ))
+                        ) : (
+                          <div className="empty">
+                            {dupes.scanned
+                              ? `No duplicates among ${dupes.scanned} open relays in this period.`
+                              : "No open relays in this period."}
+                            {dismissed.length > 0 && (
+                              <>
+                                {" "}
+                                <button
+                                  type="button"
+                                  className="linklike"
+                                  onClick={restoreDismissed}
+                                >
+                                  Show {dismissed.length} dismissed
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )}
+                        {visibleClusters.length > 0 && dismissed.length > 0 && (
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={restoreDismissed}
+                          >
+                            Show {dismissed.length} dismissed suggestion
+                            {dismissed.length > 1 ? "s" : ""}
+                          </button>
+                        )}
+                        <h3 className="intel-sub">Recently merged</h3>
+                        {mergedList.length ? (
+                          <ul className="intel-members merged">
+                            {mergedList.map((m) => (
+                              <li key={m.id}>
+                                <button
+                                  type="button"
+                                  className="linklike"
+                                  onClick={() => viewRelay(m.id)}
+                                >
+                                  {m.incident_number}
+                                </button>
+                                <span>
+                                  {m.title}
+                                  <small>
+                                    {" "}
+                                    merged into{" "}
+                                    <button
+                                      type="button"
+                                      className="linklike"
+                                      onClick={() => viewRelay(m.merged_into)}
+                                    >
+                                      {m.primary_number}
+                                    </button>
+                                  </small>
+                                </span>
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  disabled={!canRespond || intelBusy}
+                                  title={
+                                    !canRespond
+                                      ? "Your role does not have this permission"
+                                      : "Make this relay visible again and restart its escalation"
+                                  }
+                                  onClick={() => unmergeRelay(m)}
+                                >
+                                  Unmerge
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <div className="empty">
+                            Nothing merged in the last 7 days.
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()
+                )}
+              </div>
+            )}
+            {intelTab === "groups" && (
+              <div className="intel-pane">
+                <div className="intel-toolbar">
+                  <div
+                    className="seg"
+                    role="group"
+                    aria-label="Grouping method"
+                  >
+                    <button
+                      type="button"
+                      className={`btn ${groupMode === "nlp" ? "primary" : ""}`}
+                      aria-pressed={groupMode === "nlp"}
+                      onClick={() => setGroupMode("nlp")}
+                    >
+                      Text similarity
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn ${groupMode === "rules" ? "primary" : ""}`}
+                      aria-pressed={groupMode === "rules"}
+                      onClick={() => setGroupMode("rules")}
+                    >
+                      Rules
+                    </button>
+                  </div>
+                  <button type="button" className="btn" onClick={openRules}>
+                    {can("intelligence.rules") ? "Manage rules" : "View rules"}
+                  </button>
+                </div>
+                <p className="intel-help">
+                  {groupMode === "nlp"
+                    ? "Open relays whose wording is similar are grouped, and each group is named by its most characteristic words. Numbers and host names are ignored, so the same problem on several hosts lands together."
+                    : "Your rules put relays into named groups. The first enabled rule that matches a relay decides its group."}
+                </p>
+                {!groupsRes ? (
+                  <div className="empty">Scanning…</div>
+                ) : (
+                  <>
+                    <div className="intel-summary">
+                      {groupsRes.scanned} open relays scanned ·{" "}
+                      {groupsRes.groups.length} group
+                      {groupsRes.groups.length === 1 ? "" : "s"} ·{" "}
+                      {groupsRes.ungrouped} not in any group
+                    </div>
+                    {groupsRes.groups.length ? (
+                      groupsRes.groups.map((g, gi) => (
+                        <details
+                          className="intel-card group-card"
+                          key={`${g.kind}-${gi}-${g.label}`}
+                        >
+                          <summary>
+                            <strong>{g.label}</strong>
+                            <small>
+                              {g.size} relays · {severityMix(g.relays)}
+                              {g.kind === "rules" && g.rule_name
+                                ? ` · rule: ${g.rule_name}`
+                                : ""}
+                            </small>
+                          </summary>
+                          <ul className="intel-members">
+                            {g.relays.map((r) => (
+                              <li key={r.id}>
+                                <button
+                                  type="button"
+                                  className="linklike"
+                                  onClick={() => viewRelay(r.id)}
+                                >
+                                  {r.incident_number}
+                                </button>
+                                <span>{r.title}</span>
+                                <small>
+                                  {r.severity} · {r.status} ·{" "}
+                                  {r.assignee || "unassigned"}
+                                </small>
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      ))
+                    ) : (
+                      <div className="empty">
+                        {groupMode === "rules"
+                          ? "No relay matches an enabled rule yet."
+                          : "No related relays found. Try a looser sensitivity or a longer period."}
+                        {groupMode === "rules" && (
+                          <>
+                            {" "}
+                            <button
+                              type="button"
+                              className="linklike"
+                              onClick={openRules}
+                            >
+                              {can("intelligence.rules")
+                                ? "Add a rule"
+                                : "View rules"}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+            {intelTab === "anomalies" && (
+              <div className="intel-pane">
+                <p className="intel-help">
+                  Looks for sudden spikes in relay volume by source or service
+                  (compared with the previous 7 days), relays left
+                  unacknowledged far longer than usual, and relays unlike
+                  anything seen in the last 30 days.
+                </p>
+                {!anomalyRes ? (
+                  <div className="empty">Scanning…</div>
+                ) : (
+                  <>
+                    {anomalyRes.notes.map((n, i) => (
+                      <div className="notice" key={i}>
+                        {n}
+                      </div>
+                    ))}
+                    {anomalyRes.anomalies.length ? (
+                      anomalyRes.anomalies.map((a, i) => (
+                        <article
+                          className={`intel-card anomaly ${a.severity}`}
+                          key={`${a.kind}-${i}-${a.subject}`}
+                        >
+                          <div className="intel-card-head">
+                            <div>
+                              <strong>{a.title}</strong>
+                              <small>
+                                {a.kind === "volume"
+                                  ? "Volume spike"
+                                  : a.kind === "slow_ack"
+                                    ? "Slow acknowledgement"
+                                    : "Unfamiliar relay"}{" "}
+                                ·{" "}
+                                {a.severity === "high"
+                                  ? "needs attention"
+                                  : "worth a look"}
+                              </small>
+                              <p>{a.detail}</p>
+                              {a.kind !== "volume" && (
+                                <small className="intel-subject">
+                                  {a.subject}
+                                </small>
+                              )}
+                            </div>
+                            <div className="intel-actions">
+                              {a.kind === "volume" ? (
+                                <button
+                                  className="btn primary"
+                                  onClick={() => goDeskSearch(a.subject)}
+                                >
+                                  Show relays from {a.subject}
+                                </button>
+                              ) : (
+                                a.relay && (
+                                  <button
+                                    className="btn primary"
+                                    onClick={() => viewRelay(a.relay!.id)}
+                                  >
+                                    View {a.relay.incident_number}
+                                  </button>
+                                )
+                              )}
+                            </div>
+                          </div>
+                        </article>
+                      ))
+                    ) : (
+                      <div className="empty">
+                        No anomalies found. Activity looks normal for this
+                        period.
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+        {page === "permissions" && (
+          <section className="panel settings-page permissions-page">
+            <div className="heading">
+              <div>
+                <h2>Roles & permissions</h2>
+                <p>
+                  Choose what each role can do. The API enforces these
+                  permissions, and the interface shows only what a role is
+                  allowed to use. Owners always have every permission.{" "}
+                  {can("permissions.manage")
+                    ? "Changes take effect within a few seconds."
+                    : "Only owners can change them."}
+                </p>
+              </div>
+              <div className="refresh-control">
+                <button
+                  className="btn primary"
+                  disabled={permBusy || !Object.keys(permDraft).length}
+                  title={
+                    !Object.keys(permDraft).length
+                      ? "No changes to save"
+                      : undefined
+                  }
+                  onClick={savePermissions}
+                >
+                  Save changes
+                  {Object.keys(permDraft).length
+                    ? ` (${Object.keys(permDraft).length})`
+                    : ""}
+                </button>
+                <button
+                  className="btn"
+                  disabled={!Object.keys(permDraft).length}
+                  title={
+                    !Object.keys(permDraft).length
+                      ? "No unsaved changes"
+                      : undefined
+                  }
+                  onClick={() => setPermDraft({})}
+                >
+                  Discard
+                </button>
+                <button
+                  className="btn danger"
+                  disabled={permBusy || !can("permissions.manage")}
+                  title={
+                    !can("permissions.manage")
+                      ? "Your role does not have this permission"
+                      : "Remove every custom change"
+                  }
+                  onClick={resetPermissions}
+                >
+                  Reset to defaults
+                </button>
+              </div>
+            </div>
+            {!permMatrix ? (
+              <div className="empty">Loading…</div>
+            ) : (
+              <>
+                {(() => {
+                  const previewRole = permViewAs;
+                  const held = permMatrix.capabilities.filter((c) =>
+                    cellValue(c, previewRole),
+                  );
+                  const menu = held.flatMap((c) =>
+                    c.ui
+                      .filter((u) => u.startsWith("nav:"))
+                      .map((u) => u.slice(4)),
+                  );
+                  const features = held.flatMap((c) =>
+                    c.ui.filter((u) => !u.startsWith("nav:")),
+                  );
+                  return (
+                    <div className="perm-preview">
+                      <label className="rows-per-page">
+                        Preview as{" "}
+                        <select
+                          className="control"
+                          aria-label="Preview as role"
+                          value={previewRole}
+                          onChange={(e) => setPermViewAs(e.target.value)}
+                        >
+                          {permMatrix.roles.map((r) => (
+                            <option key={r} value={r}>
+                              {r}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <div>
+                        <strong>Menu items</strong>
+                        <p>{menu.length ? menu.join(" · ") : "None"}</p>
+                        <strong>Other features</strong>
+                        <p>{features.length ? features.join(" · ") : "None"}</p>
+                      </div>
+                    </div>
+                  );
+                })()}
+                <div className="chart-scroll">
+                  <table className="perf-table perm-table">
+                    <thead>
+                      <tr>
+                        <th>Capability</th>
+                        {permMatrix.roles.map((r) => (
+                          <th key={r}>{r}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {Array.from(
+                        new Set(permMatrix.capabilities.map((c) => c.group)),
+                      ).map((group) => (
+                        <Fragment key={group}>
+                          <tr className="perm-group">
+                            <th colSpan={permMatrix.roles.length + 1}>
+                              {group}
+                            </th>
+                          </tr>
+                          {permMatrix.capabilities
+                            .filter((c) => c.group === group)
+                            .map((c) => (
+                              <tr key={c.id}>
+                                <td>
+                                  <details className="perm-detail">
+                                    <summary>
+                                      <strong>{c.label}</strong>
+                                      {c.sensitive && (
+                                        <span className="meta-label">
+                                          sensitive
+                                        </span>
+                                      )}
+                                      <small>{c.description}</small>
+                                    </summary>
+                                    <div className="perm-mapping">
+                                      <div>
+                                        <strong>API calls it allows</strong>
+                                        <ul>
+                                          {c.api.map((a) => (
+                                            <li key={a}>
+                                              <code>{a}</code>
+                                            </li>
+                                          ))}
+                                        </ul>
+                                      </div>
+                                      <div>
+                                        <strong>Interface it controls</strong>
+                                        <ul>
+                                          {c.ui.map((u) => (
+                                            <li key={u}>
+                                              {u.startsWith("nav:")
+                                                ? `Menu item: ${u.slice(4)}`
+                                                : u}
+                                            </li>
+                                          ))}
+                                        </ul>
+                                      </div>
+                                      {c.requires.length > 0 && (
+                                        <div>
+                                          <strong>Works fully only with</strong>
+                                          <ul>
+                                            {c.requires.map((q) => (
+                                              <li key={q}>
+                                                {permMatrix.capabilities.find(
+                                                  (x) => x.id === q,
+                                                )?.label || q}
+                                              </li>
+                                            ))}
+                                          </ul>
+                                        </div>
+                                      )}
+                                    </div>
+                                  </details>
+                                  {permMatrix.roles
+                                    .filter(
+                                      (r) =>
+                                        r !== "owner" &&
+                                        cellValue(c, r) &&
+                                        missingNeeds(c, r).length > 0,
+                                    )
+                                    .map((r) => (
+                                      <small className="perm-warning" key={r}>
+                                        {r} also needs:{" "}
+                                        {missingNeeds(c, r).join(", ")}
+                                      </small>
+                                    ))}
+                                </td>
+                                {permMatrix.roles.map((r) => {
+                                  const k = `${r}|${c.id}`;
+                                  const editable =
+                                    r !== "owner" &&
+                                    c.editable_roles.includes(r) &&
+                                    can("permissions.manage");
+                                  const why =
+                                    r === "owner"
+                                      ? "Owners always have every permission"
+                                      : !c.editable_roles.includes(r)
+                                        ? "This cannot be changed for this role"
+                                        : !can("permissions.manage")
+                                          ? "Only owners can change permissions"
+                                          : undefined;
+                                  return (
+                                    <td
+                                      key={r}
+                                      className={`perm-cell ${k in permDraft ? "pending" : cellValue(c, r) !== c.defaults[r] ? "changed" : ""}`}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={cellValue(c, r)}
+                                        disabled={!editable}
+                                        title={
+                                          why ||
+                                          (cellValue(c, r)
+                                            ? "Allowed. Click to remove."
+                                            : "Not allowed. Click to allow.")
+                                        }
+                                        aria-label={`${r}: ${c.label}`}
+                                        onChange={() => toggleCell(c, r)}
+                                      />
+                                    </td>
+                                  );
+                                })}
+                              </tr>
+                            ))}
+                        </Fragment>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="intel-help">
+                  Highlighted cells differ from the defaults.{" "}
+                  {permMatrix.overrides.length} custom change
+                  {permMatrix.overrides.length === 1 ? "" : "s"} saved.
+                </p>
+              </>
+            )}
+          </section>
+        )}
         {page === "analysis" && (
           <section className="panel settings-page analysis-page">
             <div className="heading">
@@ -3464,6 +5031,19 @@ export default function Home() {
                 </p>
               </div>
             </div>
+            {can("timeoff.manage") && (
+              <div className="account-extra">
+                <div>
+                  <strong>On-call time off</strong>
+                  <small>
+                    Record when you are away so shift plans do not schedule you.
+                  </small>
+                </div>
+                <button className="btn" onClick={openAway}>
+                  Manage time off
+                </button>
+              </div>
+            )}
             <h3>Active sessions</h3>
             {browserSessions.length ? (
               browserSessions.map((x) => (
@@ -3488,7 +5068,7 @@ export default function Home() {
             ) : (
               <div className="empty">No active browser sessions.</div>
             )}
-            {canManage && (
+            {can("access.accounts") && (
               <>
                 <h3>Login accounts</h3>
                 <form onSubmit={createLoginAccount}>
@@ -3597,16 +5177,22 @@ export default function Home() {
                 </p>
               </div>
               <button
-                title={!canManage ? "Requires owner or admin role" : undefined}
+                title={
+                  !can("users.manage")
+                    ? "Your role does not have this permission"
+                    : undefined
+                }
                 className="btn primary"
-                disabled={!canManage}
+                disabled={!can("users.manage")}
                 onClick={() => openUserModal(null)}
               >
                 ＋ Add user
               </button>
             </div>
-            {!canManage ? (
-              <div className="empty">Owner or admin access is required.</div>
+            {!can("users.manage") ? (
+              <div className="empty">
+                Your role does not have permission to use this.
+              </div>
             ) : users.length ? (
               users.map((u) => {
                 const paused = Object.values(u.channels || {}).every(
@@ -3674,7 +5260,7 @@ export default function Home() {
             ) : (
               <div className="empty">No responders configured yet.</div>
             )}
-            {canManage && groupChoices.length > 0 && (
+            {can("teamleads.manage") && groupChoices.length > 0 && (
               <div className="team-leads">
                 <h3>Team leads</h3>
                 <p>
@@ -3734,9 +5320,13 @@ export default function Home() {
                 </p>
               </div>
               <button
-                title={!canManage ? "Requires owner or admin role" : undefined}
+                title={
+                  !can("routes.manage")
+                    ? "Your role does not have this permission"
+                    : undefined
+                }
                 className="btn primary"
-                disabled={!canManage}
+                disabled={!can("routes.manage")}
                 onClick={() => setPolicyModal(true)}
               >
                 ＋ New relay route
@@ -3770,10 +5360,12 @@ export default function Home() {
                   <div className="row-actions">
                     <button
                       title={
-                        !canManage ? "Requires owner or admin role" : undefined
+                        !can("routes.manage")
+                          ? "Your role does not have this permission"
+                          : undefined
                       }
                       className="btn danger"
-                      disabled={!canManage}
+                      disabled={!can("routes.manage")}
                       onClick={() => removePolicy(p)}
                     >
                       Delete
@@ -3796,12 +5388,22 @@ export default function Home() {
                   name as the target in an escalation step set to “schedule”.
                   The rotation anchor is entered in your browser’s local time
                   and stored as UTC; the IANA timezone controls schedule
-                  display.
+                  display. Use Plan shifts to propose a fair rota, and Time off
+                  to record when people are away.
                 </p>
               </div>
+              {can("timeoff.view") && (
+                <div className="refresh-control">
+                  <button className="btn" onClick={openAway}>
+                    Time off
+                  </button>
+                </div>
+              )}
             </div>
-            {!canManage ? (
-              <div className="empty">Owner or admin access is required.</div>
+            {!can("schedules.manage") ? (
+              <div className="empty">
+                Your role does not have permission to use this.
+              </div>
             ) : (
               <>
                 <form className="form schedule-form" onSubmit={saveSchedule}>
@@ -4022,9 +5624,30 @@ export default function Home() {
                               timeStyle: "short",
                             }).format(nextAt)}
                           </small>
+                          <small>
+                            {onCallNow[s.id]?.handle
+                              ? `On call now: ${onCallNow[s.id]!.handle} (${onCallNow[s.id]!.source === "shift" ? "planned shift" : "rotation"}${onCallNow[s.id]!.ends_at ? ` until ${fmtWhen(onCallNow[s.id]!.ends_at!)}` : ""})`
+                              : "Nobody is on call right now"}
+                          </small>
                           <small>Rotation order: {s.members.join(" → ")}</small>
                         </div>
                         <div className="row-actions">
+                          {can("shifts.manage") && (
+                            <button
+                              className="btn primary"
+                              onClick={() => openPlanner(s)}
+                            >
+                              Plan shifts
+                            </button>
+                          )}
+                          {can("shifts.view") && (
+                            <button
+                              className="btn"
+                              onClick={() => openShifts(s)}
+                            >
+                              Shifts
+                            </button>
+                          )}
                           <button
                             className="btn"
                             onClick={() => editSchedule(s)}
@@ -4059,16 +5682,22 @@ export default function Home() {
                 <p>Queued messages, retries, and dead-letter notifications.</p>
               </div>
               <button
-                title={!canManage ? "Requires owner or admin role" : undefined}
+                title={
+                  !can("deliveries.view")
+                    ? "Your role does not have this permission"
+                    : undefined
+                }
                 className="btn"
-                disabled={!canManage}
+                disabled={!can("deliveries.view")}
                 onClick={openDeliveries}
               >
                 ↻ Refresh
               </button>
             </div>
-            {!canManage ? (
-              <div className="empty">Owner or admin access is required.</div>
+            {!can("deliveries.view") ? (
+              <div className="empty">
+                Your role does not have permission to use this.
+              </div>
             ) : deliveries.length ? (
               deliveries.map((d) => (
                 <article className="accessrow" key={d.id}>
@@ -4108,28 +5737,34 @@ export default function Home() {
               <div className="integration-page-actions">
                 <button
                   title={
-                    !canManage ? "Requires owner or admin role" : undefined
+                    !can("connections.manage")
+                      ? "Your role does not have this permission"
+                      : undefined
                   }
                   className="btn"
-                  disabled={!canManage}
+                  disabled={!can("connections.manage")}
                   onClick={openIntegrations}
                 >
                   ↻ Refresh
                 </button>
                 <button
                   title={
-                    !canManage ? "Requires owner or admin role" : undefined
+                    !can("connections.manage")
+                      ? "Your role does not have this permission"
+                      : undefined
                   }
                   className="btn primary"
-                  disabled={!canManage}
+                  disabled={!can("connections.manage")}
                   onClick={() => setConnectorPicker(true)}
                 >
                   ＋ Add connection
                 </button>
               </div>
             </div>
-            {!canManage ? (
-              <div className="empty">Owner or admin access is required.</div>
+            {!can("connections.manage") ? (
+              <div className="empty">
+                Your role does not have permission to use this.
+              </div>
             ) : (
               <>
                 <h3>Configured connections</h3>
@@ -5356,6 +6991,875 @@ export default function Home() {
             </section>
           </div>
         )}
+        {planSchedule && (
+          <div
+            className="veil"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) closePlanner();
+            }}
+          >
+            <section className="modal planner-modal">
+              <div className="heading">
+                <div>
+                  <h3>Plan shifts for {planSchedule.name}</h3>
+                  <p>
+                    Proposes who is on call, shift by shift. Nothing is saved
+                    until you apply it. Applied shifts override the rotation for
+                    the planned period; everywhere else the rotation still
+                    decides.
+                  </p>
+                </div>
+                <button type="button" className="btn" onClick={closePlanner}>
+                  Close
+                </button>
+              </div>
+              <form className="form planner-form" onSubmit={generatePlan}>
+                <label className="field">
+                  Start
+                  <input
+                    type="datetime-local"
+                    required
+                    value={planForm.starts}
+                    onChange={(e) =>
+                      setPlanForm({ ...planForm, starts: e.target.value })
+                    }
+                  />
+                </label>
+                <label className="field">
+                  Period
+                  <select
+                    value={planForm.weeks}
+                    onChange={(e) =>
+                      setPlanForm({
+                        ...planForm,
+                        weeks: Number(e.target.value),
+                      })
+                    }
+                  >
+                    {[1, 2, 4, 8, 12].map((w) => (
+                      <option key={w} value={w}>
+                        {w} week{w > 1 ? "s" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  Shift length
+                  <select
+                    value={planForm.shiftHours}
+                    onChange={(e) => {
+                      const h = Number(e.target.value);
+                      setPlanForm({ ...planForm, shiftHours: h, minRest: h });
+                    }}
+                  >
+                    {(
+                      [
+                        [8, "8 hours"],
+                        [12, "12 hours"],
+                        [24, "1 day"],
+                        [48, "2 days"],
+                        [168, "1 week"],
+                      ] as [number, string][]
+                    ).map(([h, l]) => (
+                      <option key={h} value={h}>
+                        {l}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  Method
+                  <select
+                    value={planForm.method}
+                    onChange={(e) =>
+                      setPlanForm({
+                        ...planForm,
+                        method: e.target.value as "balanced" | "rotation",
+                      })
+                    }
+                  >
+                    <option value="balanced">
+                      Balanced: fair, uses recent workload
+                    </option>
+                    <option value="rotation">
+                      Rotation: simple round robin
+                    </option>
+                  </select>
+                  <small className="field-help">
+                    {planForm.method === "balanced"
+                      ? "Gives fewer shifts to people who carried more recently, avoids breaking the rest rule where possible, and spaces each person's shifts evenly."
+                      : "Continues the current rotation order and skips anyone who is away."}
+                  </small>
+                </label>
+                <label className="field">
+                  Minimum rest between a person's shifts (hours)
+                  <input
+                    type="number"
+                    min={0}
+                    max={168}
+                    required
+                    value={planForm.minRest}
+                    onChange={(e) =>
+                      setPlanForm({
+                        ...planForm,
+                        minRest: Number(e.target.value),
+                      })
+                    }
+                  />
+                </label>
+                <div className="field full">
+                  <span>Who to include</span>
+                  <div
+                    className="chip-row"
+                    role="group"
+                    aria-label="Members to include"
+                  >
+                    {planSchedule.members.map((h) => (
+                      <button
+                        type="button"
+                        key={h}
+                        className={`btn ${planForm.members.includes(h) ? "primary" : ""}`}
+                        aria-pressed={planForm.members.includes(h)}
+                        onClick={() =>
+                          setPlanForm({
+                            ...planForm,
+                            members: planForm.members.includes(h)
+                              ? planForm.members.filter((x) => x !== h)
+                              : [...planForm.members, h],
+                          })
+                        }
+                      >
+                        {h}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="modalactions">
+                  <button type="button" className="btn" onClick={openAway}>
+                    Time off
+                  </button>
+                  <button
+                    className="btn primary"
+                    disabled={planBusy || !planForm.members.length}
+                    title={
+                      !planForm.members.length
+                        ? "Choose at least one member"
+                        : undefined
+                    }
+                  >
+                    {planBusy
+                      ? "Planning…"
+                      : planResult
+                        ? "Regenerate"
+                        : "Generate plan"}
+                  </button>
+                </div>
+              </form>
+              {planResult && (
+                <div className="plan-result">
+                  {planResult.warnings.map((w, i) => (
+                    <div className="notice" key={i}>
+                      {w}
+                    </div>
+                  ))}
+                  <h4>Workload</h4>
+                  <div className="load-list">
+                    {(() => {
+                      const totals = planTotals();
+                      const peak = Math.max(
+                        1,
+                        ...totals.map((t) => t.final_hours),
+                      );
+                      return totals.map((t) => (
+                        <div className="load-row" key={t.handle}>
+                          <strong>{t.handle}</strong>
+                          <div
+                            className="load-bar"
+                            title={`${t.initial_hours.toFixed(0)} h recent + ${t.planned_hours.toFixed(0)} h planned`}
+                          >
+                            <span
+                              className="before"
+                              style={{
+                                width: `${(t.initial_hours / peak) * 100}%`,
+                              }}
+                            />
+                            <span
+                              className="added"
+                              style={{
+                                width: `${(t.planned_hours / peak) * 100}%`,
+                              }}
+                            />
+                          </div>
+                          <small>
+                            {t.shifts} shift{t.shifts === 1 ? "" : "s"} ·{" "}
+                            {t.planned_hours.toFixed(0)} h planned ·{" "}
+                            {t.final_hours.toFixed(0)} h total with recent work
+                          </small>
+                        </div>
+                      ));
+                    })()}
+                  </div>
+                  <h4>Shifts</h4>
+                  <div className="chart-scroll">
+                    <table className="perf-table plan-table">
+                      <thead>
+                        <tr>
+                          <th>Shift</th>
+                          <th>On call</th>
+                          <th>Notes</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {planSlots.map((x) => (
+                          <tr
+                            key={x.index}
+                            className={
+                              x.warnings.length ||
+                              (x.handle && x.unavailable.includes(x.handle))
+                                ? "warn"
+                                : ""
+                            }
+                          >
+                            <td>
+                              {fmtWhen(x.starts_at)} → {fmtWhen(x.ends_at)}
+                            </td>
+                            <td>
+                              <select
+                                aria-label={`Who is on call for shift ${x.index + 1}`}
+                                value={x.handle || ""}
+                                onChange={(e) =>
+                                  changePlanSlot(x.index, e.target.value)
+                                }
+                              >
+                                <option value="">
+                                  Nobody (use the rotation)
+                                </option>
+                                {planForm.members.map((h) => (
+                                  <option key={h} value={h}>
+                                    {h}
+                                    {x.unavailable.includes(h) ? " (away)" : ""}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td>
+                              {[
+                                ...x.warnings,
+                                ...(x.handle && x.unavailable.includes(x.handle)
+                                  ? ["marked away"]
+                                  : []),
+                              ].join(" · ") || "—"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="modalactions">
+                    <small className="plan-note">
+                      {planResult.replaces
+                        ? `Applying replaces ${planResult.replaces} existing shift${planResult.replaces === 1 ? "" : "s"} in this period.`
+                        : "No existing shifts in this period."}
+                    </small>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        setPlanResult(null);
+                        setPlanSlots([]);
+                      }}
+                    >
+                      Discard plan
+                    </button>
+                    <button
+                      type="button"
+                      className="btn primary"
+                      disabled={planBusy || !planSlots.some((x) => x.handle)}
+                      title={
+                        !planSlots.some((x) => x.handle)
+                          ? "Assign at least one shift"
+                          : undefined
+                      }
+                      onClick={() => applyPlan()}
+                    >
+                      Apply {planSlots.filter((x) => x.handle).length} shifts
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+        {shiftsSchedule && (
+          <div
+            className="veil"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setShiftsSchedule(null);
+            }}
+          >
+            <section className="modal planner-modal">
+              <div className="heading">
+                <div>
+                  <h3>Shifts for {shiftsSchedule.name}</h3>
+                  <p>
+                    Planned shifts override the rotation. Change who works one,
+                    or remove it to let the rotation decide again.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setShiftsSchedule(null)}
+                >
+                  Close
+                </button>
+              </div>
+              {shiftRows.length ? (
+                <div className="chart-scroll">
+                  <table className="perf-table plan-table">
+                    <thead>
+                      <tr>
+                        <th>When</th>
+                        <th>On call</th>
+                        <th>Source</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shiftRows.map((r) => (
+                        <tr key={r.id}>
+                          <td>
+                            {fmtWhen(r.starts_at)} → {fmtWhen(r.ends_at)}
+                          </td>
+                          <td>
+                            <select
+                              aria-label={`Who works the shift starting ${fmtWhen(r.starts_at)}`}
+                              value={r.handle}
+                              onChange={(e) => changeShift(r, e.target.value)}
+                            >
+                              {shiftsSchedule.members.map((h) => (
+                                <option key={h} value={h}>
+                                  {h}
+                                </option>
+                              ))}
+                              {!shiftsSchedule.members.includes(r.handle) && (
+                                <option value={r.handle}>
+                                  {r.handle} (no longer a member)
+                                </option>
+                              )}
+                            </select>
+                          </td>
+                          <td>
+                            {r.source === "plan" ? "planned" : "edited by hand"}
+                            {r.created_by ? ` · ${r.created_by}` : ""}
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className="btn danger"
+                              onClick={() => removeShift(r)}
+                            >
+                              Remove
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="empty">
+                  No shifts from yesterday to the next 60 days. Use Plan shifts
+                  to create some; until then the rotation decides.
+                </div>
+              )}
+              <div className="modalactions">
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => {
+                    const sc = shiftsSchedule;
+                    setShiftsSchedule(null);
+                    openPlanner(sc);
+                  }}
+                >
+                  Plan shifts
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
+        {awayModal && (
+          <div
+            className="veil"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setAwayModal(false);
+            }}
+          >
+            <section className="modal planner-modal">
+              <div className="heading">
+                <div>
+                  <h3>On-call time off</h3>
+                  <p>
+                    People marked away are not scheduled by the planner.
+                    Existing shifts are not changed automatically; they are
+                    flagged when you plan or edit.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setAwayModal(false)}
+                >
+                  Close
+                </button>
+              </div>
+              {!isAdmin && !myResp?.handle ? (
+                <div className="notice">
+                  Your login is not linked to a responder, so you cannot record
+                  time off. Add your login e-mail as an e-mail channel under
+                  Users & channels.
+                </div>
+              ) : (
+                <form className="form planner-form" onSubmit={addAway}>
+                  <label className="field">
+                    Who
+                    <select
+                      required
+                      value={awayForm.handle}
+                      disabled={!isAdmin}
+                      title={
+                        !isAdmin
+                          ? "You can only record your own time off"
+                          : undefined
+                      }
+                      onChange={(e) =>
+                        setAwayForm({ ...awayForm, handle: e.target.value })
+                      }
+                    >
+                      <option value="" disabled>
+                        Choose a responder
+                      </option>
+                      {(isAdmin
+                        ? responders.map((r) => r.handle)
+                        : [myResp?.handle || ""]
+                      ).map((h) => (
+                        <option key={h} value={h}>
+                          {h}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="field">
+                    From
+                    <input
+                      type="datetime-local"
+                      required
+                      value={awayForm.from}
+                      onChange={(e) =>
+                        setAwayForm({ ...awayForm, from: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label className="field">
+                    Until
+                    <input
+                      type="datetime-local"
+                      required
+                      value={awayForm.to}
+                      onChange={(e) =>
+                        setAwayForm({ ...awayForm, to: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label className="field">
+                    Reason (optional)
+                    <input
+                      maxLength={200}
+                      value={awayForm.reason}
+                      placeholder="Holiday"
+                      onChange={(e) =>
+                        setAwayForm({ ...awayForm, reason: e.target.value })
+                      }
+                    />
+                  </label>
+                  <div className="modalactions">
+                    <button className="btn primary">Add time off</button>
+                  </div>
+                </form>
+              )}
+              {awayRows.length ? (
+                <div className="chart-scroll">
+                  <table className="perf-table plan-table">
+                    <thead>
+                      <tr>
+                        <th>Who</th>
+                        <th>When</th>
+                        <th>Reason</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {awayRows.map((a) => (
+                        <tr key={a.id}>
+                          <td>{a.handle}</td>
+                          <td>
+                            {fmtWhen(a.starts_at)} → {fmtWhen(a.ends_at)}
+                          </td>
+                          <td>{a.reason || "—"}</td>
+                          <td>
+                            <button
+                              type="button"
+                              className="btn danger"
+                              disabled={!isAdmin && a.handle !== myResp?.handle}
+                              title={
+                                !isAdmin && a.handle !== myResp?.handle
+                                  ? "You can only remove your own time off"
+                                  : undefined
+                              }
+                              onClick={() => removeAway(a)}
+                            >
+                              Remove
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="empty">No upcoming time off recorded.</div>
+              )}
+            </section>
+          </div>
+        )}
+        {rulesModal && (
+          <div
+            className="veil"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) {
+                setRulesModal(false);
+                setRuleDraft(null);
+              }
+            }}
+          >
+            <section className="modal rules-modal">
+              <div className="heading">
+                <div>
+                  <h3>Group rules</h3>
+                  <p>
+                    The first enabled rule that matches a relay decides its
+                    group. Use {"{service}"}, {"{source}"}, or {"{severity}"} in
+                    a group name to split a rule into several groups.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setRulesModal(false);
+                    setRuleDraft(null);
+                  }}
+                >
+                  Close
+                </button>
+              </div>
+              {!ruleDraft ? (
+                <>
+                  {groupRules.length ? (
+                    <ol className="rule-list">
+                      {groupRules.map((r, i) => (
+                        <li key={r.id} className={r.enabled ? "" : "disabled"}>
+                          <div className="rule-main">
+                            <strong>{r.name}</strong>
+                            <small>{describeRule(r)}</small>
+                            <small>Group: {r.group_label}</small>
+                          </div>
+                          <div className="rule-actions">
+                            <button
+                              type="button"
+                              className="btn"
+                              disabled={!can("intelligence.rules")}
+                              title={
+                                !can("intelligence.rules")
+                                  ? "Your role does not have this permission"
+                                  : r.enabled
+                                    ? "Disable this rule"
+                                    : "Enable this rule"
+                              }
+                              onClick={() => toggleRule(r)}
+                            >
+                              {r.enabled ? "Disable" : "Enable"}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn"
+                              disabled={!can("intelligence.rules") || i === 0}
+                              title={
+                                !can("intelligence.rules")
+                                  ? "Your role does not have this permission"
+                                  : i === 0
+                                    ? "Already first"
+                                    : "Check this rule earlier"
+                              }
+                              onClick={() => moveRule(r, -1)}
+                              aria-label={`Move ${r.name} earlier`}
+                            >
+                              ↑
+                            </button>
+                            <button
+                              type="button"
+                              className="btn"
+                              disabled={
+                                !can("intelligence.rules") ||
+                                i === groupRules.length - 1
+                              }
+                              title={
+                                !can("intelligence.rules")
+                                  ? "Your role does not have this permission"
+                                  : i === groupRules.length - 1
+                                    ? "Already last"
+                                    : "Check this rule later"
+                              }
+                              onClick={() => moveRule(r, 1)}
+                              aria-label={`Move ${r.name} later`}
+                            >
+                              ↓
+                            </button>
+                            <button
+                              type="button"
+                              className="btn"
+                              disabled={!can("intelligence.rules")}
+                              title={
+                                !can("intelligence.rules")
+                                  ? "Your role does not have this permission"
+                                  : undefined
+                              }
+                              onClick={() =>
+                                setRuleDraft({
+                                  id: r.id,
+                                  name: r.name,
+                                  enabled: r.enabled,
+                                  group_label: r.group_label,
+                                  conditions: r.conditions.map((c) => ({
+                                    ...c,
+                                  })),
+                                })
+                              }
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="btn danger"
+                              disabled={!can("intelligence.rules")}
+                              title={
+                                !can("intelligence.rules")
+                                  ? "Your role does not have this permission"
+                                  : undefined
+                              }
+                              onClick={() => deleteRule(r)}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : (
+                    <div className="empty">No rules yet.</div>
+                  )}
+                  <div className="modalactions">
+                    <button
+                      type="button"
+                      className="btn primary"
+                      disabled={!can("intelligence.rules")}
+                      title={
+                        !can("intelligence.rules")
+                          ? "Your role does not have this permission"
+                          : undefined
+                      }
+                      onClick={() =>
+                        setRuleDraft({
+                          name: "",
+                          enabled: true,
+                          group_label: "",
+                          conditions: [
+                            { field: "service", op: "equals", value: "" },
+                          ],
+                        })
+                      }
+                    >
+                      ＋ New rule
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <form onSubmit={saveRule}>
+                  <div className="form">
+                    <label className="field">
+                      Rule name
+                      <input
+                        required
+                        maxLength={120}
+                        value={ruleDraft.name}
+                        placeholder="Checkout problems"
+                        onChange={(e) =>
+                          setRuleDraft({ ...ruleDraft, name: e.target.value })
+                        }
+                      />
+                    </label>
+                    <label className="field">
+                      Group name
+                      <input
+                        required
+                        maxLength={120}
+                        value={ruleDraft.group_label}
+                        placeholder="Checkout ({severity})"
+                        onChange={(e) =>
+                          setRuleDraft({
+                            ...ruleDraft,
+                            group_label: e.target.value,
+                          })
+                        }
+                      />
+                    </label>
+                    <div className="field full">
+                      <span>When all of these are true</span>
+                      {ruleDraft.conditions.map((c, i) => (
+                        <div className="condition-row" key={i}>
+                          <select
+                            aria-label="Field"
+                            value={
+                              c.field.startsWith("labels.")
+                                ? "labels."
+                                : c.field
+                            }
+                            onChange={(e) =>
+                              setDraftCondition(i, {
+                                field:
+                                  e.target.value === "labels."
+                                    ? `labels.${c.field.startsWith("labels.") ? c.field.slice(7) : ""}`
+                                    : e.target.value,
+                              })
+                            }
+                          >
+                            {RULE_FIELDS.map((f) => (
+                              <option key={f} value={f}>
+                                {f === "labels." ? "label…" : f}
+                              </option>
+                            ))}
+                          </select>
+                          {c.field.startsWith("labels.") && (
+                            <input
+                              aria-label="Label name"
+                              required
+                              maxLength={64}
+                              placeholder="label name"
+                              value={c.field.slice(7)}
+                              onChange={(e) =>
+                                setDraftCondition(i, {
+                                  field: `labels.${e.target.value}`,
+                                })
+                              }
+                            />
+                          )}
+                          <select
+                            aria-label="Condition"
+                            value={c.op}
+                            onChange={(e) =>
+                              setDraftCondition(i, { op: e.target.value })
+                            }
+                          >
+                            {Object.entries(RULE_OPS).map(([k, l]) => (
+                              <option key={k} value={k}>
+                                {l}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            aria-label="Value"
+                            required
+                            maxLength={200}
+                            placeholder="value"
+                            value={c.value}
+                            onChange={(e) =>
+                              setDraftCondition(i, { value: e.target.value })
+                            }
+                          />
+                          <button
+                            type="button"
+                            className="btn danger"
+                            disabled={ruleDraft.conditions.length === 1}
+                            title={
+                              ruleDraft.conditions.length === 1
+                                ? "A rule needs at least one condition"
+                                : undefined
+                            }
+                            onClick={() =>
+                              setRuleDraft({
+                                ...ruleDraft,
+                                conditions: ruleDraft.conditions.filter(
+                                  (_, k) => k !== i,
+                                ),
+                              })
+                            }
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      ))}
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={ruleDraft.conditions.length >= 10}
+                        title={
+                          ruleDraft.conditions.length >= 10
+                            ? "A rule can have at most 10 conditions"
+                            : undefined
+                        }
+                        onClick={() =>
+                          setRuleDraft({
+                            ...ruleDraft,
+                            conditions: [
+                              ...ruleDraft.conditions,
+                              { field: "service", op: "equals", value: "" },
+                            ],
+                          })
+                        }
+                      >
+                        ＋ Add condition
+                      </button>
+                    </div>
+                    <label className="field full checkbox-field">
+                      <input
+                        type="checkbox"
+                        checked={ruleDraft.enabled}
+                        onChange={(e) =>
+                          setRuleDraft({
+                            ...ruleDraft,
+                            enabled: e.target.checked,
+                          })
+                        }
+                      />{" "}
+                      Enabled
+                    </label>
+                  </div>
+                  <div className="modalactions">
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => setRuleDraft(null)}
+                    >
+                      Cancel
+                    </button>
+                    <button className="btn primary">Save rule</button>
+                  </div>
+                </form>
+              )}
+            </section>
+          </div>
+        )}
         {assignTarget && (
           <div
             className="veil"
@@ -5659,7 +8163,7 @@ export default function Home() {
                 Your access role: <strong>{role || "unknown"}</strong>. Role
                 checks are enforced by Rust middleware.
               </p>
-              {canManage ? (
+              {can("access.keys") ? (
                 <>
                   <form onSubmit={createKey}>
                     <div className="form">
