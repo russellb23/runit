@@ -41,7 +41,7 @@ possible to complete a relay.
     be created using the default routes.
 - [ ] Default routes should only be created for Groups/Teams and not for each
     user
-- [ ] Recovery of account should be through e-mail
+- [ ] Recovery of accounts
 - [ ] Default should be collapsed state for all navigations
 - [ ] Users and Channels: option to display as grid/list alphabetically/list by
     user added sequence/reverse alphabetic sequence
@@ -65,3 +65,7 @@ possible to complete a relay.
     manageable by the tenant admin.
 - [ ] Integrate a semantic matching algorithm (preferably LLM) for de-dup and
     noise suppression
+- [ ] Implement semantic similarity of titles of relays(incidents) using candle 
+    or rust-bert
+- [ ] Integrate with a monitoring tool (develop a monitoring  tool)
+- [ ] Adjustable thresholds for incident similarities(sentence similarity)
