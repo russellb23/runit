@@ -9,6 +9,7 @@ mod incidents;
 mod integrations;
 mod notifications;
 mod permissions;
+mod routing;
 mod schedules;
 mod tenants;
 mod intelligence;
@@ -30,6 +31,7 @@ pub(super) fn router(state: AppState) -> Router {
         .merge(intelligence::router())
         .merge(shifts::router())
         .merge(permissions::router())
+        .merge(routing::router())
         // runs inside authentication: the role is already trusted by the time capabilities are checked
         .route_layer(middleware::from_fn_with_state(state.clone(), crate::permissions::enforce))
         .route_layer(middleware::from_fn_with_state(state.clone(), authenticate))

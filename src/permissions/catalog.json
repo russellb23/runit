@@ -1,464 +1,931 @@
 {
-  "roles": ["owner", "admin", "responder", "viewer", "integration"],
-  "capabilities": [
-    {
-      "id": "relays.view",
-      "group": "Relays",
-      "label": "See relays",
-      "description": "Open the relay list and a relay's details and timeline.",
-      "default_roles": ["owner", "admin", "responder", "viewer", "integration"],
-      "editable_roles": ["admin", "responder", "viewer", "integration"],
-      "requires": [],
-      "sensitive": false,
-      "api": [
-        "GET /v1/incidents",
-        "GET /v1/incidents/:id",
-        "GET /v1/incidents/:id/events"
-      ],
-      "ui": ["nav:Relay desk", "Relay details panel"]
-    },
-    {
-      "id": "relays.create",
-      "group": "Relays",
-      "label": "Create relays",
-      "description": "Raise a relay by hand or send one through the Alert API.",
-      "default_roles": ["owner", "admin", "responder", "integration"],
-      "editable_roles": ["admin", "responder", "viewer", "integration"],
-      "requires": [],
-      "sensitive": false,
-      "api": ["POST /v1/alerts"],
-      "ui": ["nav:New relay"]
-    },
-    {
-      "id": "relays.respond",
-      "group": "Relays",
-      "label": "Acknowledge and resolve",
-      "description": "Acknowledge a relay and resolve it with a resolution note.",
-      "default_roles": ["owner", "admin", "responder"],
-      "editable_roles": ["admin", "responder", "viewer"],
-      "requires": ["relays.view"],
-      "sensitive": false,
-      "api": [
-        "POST /v1/incidents/:id/acknowledge",
-        "POST /v1/incidents/:id/resolve"
-      ],
-      "ui": ["Acknowledge and Resolve buttons"]
-    },
-    {
-      "id": "relays.assign",
-      "group": "Relays",
-      "label": "Assign relays",
-      "description": "Assign a relay, and answer assignment requests sent to you.",
-      "default_roles": ["owner", "admin", "responder"],
-      "editable_roles": ["admin", "responder", "viewer"],
-      "requires": ["relays.view", "responders.view"],
-      "sensitive": false,
-      "api": [
-        "POST /v1/incidents/:id/assign",
-        "GET /v1/assignment-requests",
-        "POST /v1/assignment-requests/:id/accept",
-        "POST /v1/assignment-requests/:id/decline"
-      ],
-      "ui": ["Assign… action", "Needs your attention: assignment requests"]
-    },
-    {
-      "id": "relays.spike",
-      "group": "Relays",
-      "label": "Raise and answer spikes",
-      "description": "Flag a mistaken assignment to a team lead, and answer spikes sent to you.",
-      "default_roles": ["owner", "admin", "responder"],
-      "editable_roles": ["admin", "responder", "viewer"],
-      "requires": ["relays.view", "responders.view"],
-      "sensitive": false,
-      "api": [
-        "POST /v1/incidents/:id/spike",
-        "GET /v1/spikes",
-        "POST /v1/spikes/:id/resolve"
-      ],
-      "ui": ["Raise spike button", "Needs your attention: spikes"]
-    },
-    {
-      "id": "relays.merge",
-      "group": "Relays",
-      "label": "Merge duplicate relays",
-      "description": "Merge suggested duplicates into one relay, and reverse a merge.",
-      "default_roles": ["owner", "admin", "responder"],
-      "editable_roles": ["admin", "responder", "viewer"],
-      "requires": ["relays.view", "intelligence.view"],
-      "sensitive": false,
-      "api": ["POST /v1/incidents/:id/merge", "POST /v1/incidents/:id/unmerge"],
-      "ui": ["Merge and Unmerge buttons"]
-    },
-    {
-      "id": "relays.demo",
-      "group": "Relays",
-      "label": "Run the demo flow",
-      "description": "Create a rehearsal relay that sends nothing.",
-      "default_roles": ["owner", "admin", "responder"],
-      "editable_roles": ["admin", "responder", "viewer"],
-      "requires": ["relays.view"],
-      "sensitive": false,
-      "api": ["POST /v1/demo/relay"],
-      "ui": ["nav:Demo flow"]
-    },
-    {
-      "id": "analytics.counts",
-      "group": "Insights",
-      "label": "See relay counts",
-      "description": "The live relay graph and counts by source and assignee.",
-      "default_roles": ["owner", "admin", "responder", "viewer", "integration"],
-      "editable_roles": ["admin", "responder", "viewer", "integration"],
-      "requires": [],
-      "sensitive": false,
-      "api": ["GET /v1/analytics/incidents"],
-      "ui": ["Live relay graph"]
-    },
-    {
-      "id": "analytics.performance",
-      "group": "Insights",
-      "label": "See performance",
-      "description": "Turnaround and completion times by person and team, and the leaderboard.",
-      "default_roles": ["owner", "admin", "responder", "viewer"],
-      "editable_roles": ["admin", "responder", "viewer"],
-      "requires": [],
-      "sensitive": false,
-      "api": ["GET /v1/analytics/performance"],
-      "ui": ["nav:Analysis"]
-    },
-    {
-      "id": "intelligence.view",
-      "group": "Insights",
-      "label": "See relay intelligence",
-      "description": "Duplicate suggestions, relay groups, and anomalies.",
-      "default_roles": ["owner", "admin", "responder", "viewer"],
-      "editable_roles": ["admin", "responder", "viewer"],
-      "requires": [],
-      "sensitive": false,
-      "api": [
-        "GET /v1/intelligence/duplicates",
-        "GET /v1/intelligence/merged",
-        "GET /v1/intelligence/groups",
-        "GET /v1/intelligence/anomalies",
-        "GET /v1/relay-group-rules"
-      ],
-      "ui": ["nav:Intelligence"]
-    },
-    {
-      "id": "intelligence.rules",
-      "group": "Insights",
-      "label": "Manage group rules",
-      "description": "Create, edit, reorder, and delete relay grouping rules.",
-      "default_roles": ["owner", "admin"],
-      "editable_roles": ["admin", "responder", "viewer"],
-      "requires": ["intelligence.view"],
-      "sensitive": false,
-      "api": [
-        "POST /v1/relay-group-rules",
-        "POST /v1/relay-group-rules/reorder",
-        "PUT /v1/relay-group-rules/:id",
-        "DELETE /v1/relay-group-rules/:id"
-      ],
-      "ui": ["Group rules editor"]
-    },
-    {
-      "id": "routes.view",
-      "group": "Routing",
-      "label": "See relay routes",
-      "description": "Read relay routes (used to choose a route when creating a relay).",
-      "default_roles": ["owner", "admin", "responder", "viewer", "integration"],
-      "editable_roles": ["admin", "responder", "viewer", "integration"],
-      "requires": [],
-      "sensitive": false,
-      "api": ["GET /v1/escalation-policies"],
-      "ui": ["Relay route picker"]
-    },
-    {
-      "id": "routes.manage",
-      "group": "Routing",
-      "label": "Manage relay routes",
-      "description": "Create, edit, and delete relay routes.",
-      "default_roles": ["owner", "admin"],
-      "editable_roles": ["admin", "responder", "viewer"],
-      "requires": ["routes.view", "users.manage", "schedules.view"],
-      "sensitive": false,
-      "api": [
-        "POST /v1/escalation-policies",
-        "PUT /v1/escalation-policies/:id",
-        "DELETE /v1/escalation-policies/:id"
-      ],
-      "ui": ["nav:Relay routes"]
-    },
-    {
-      "id": "connections.manage",
-      "group": "Routing",
-      "label": "Manage connections",
-      "description": "Add, edit, validate, and remove inbound connections.",
-      "default_roles": ["owner", "admin"],
-      "editable_roles": ["admin", "responder", "viewer"],
-      "requires": [],
-      "sensitive": false,
-      "api": [
-        "GET /v1/integration-catalog",
-        "GET /v1/integrations",
-        "POST /v1/integrations",
-        "PUT /v1/integrations/:id",
-        "DELETE /v1/integrations/:id",
-        "POST /v1/integrations/:id/validate"
-      ],
-      "ui": ["nav:Connections"]
-    },
-    {
-      "id": "deliveries.view",
-      "group": "Routing",
-      "label": "See notification deliveries",
-      "description": "The queue of notifications and their delivery status.",
-      "default_roles": ["owner", "admin"],
-      "editable_roles": ["admin", "responder", "viewer"],
-      "requires": [],
-      "sensitive": false,
-      "api": ["GET /v1/notification-deliveries"],
-      "ui": ["nav:Notification deliveries"]
-    },
-    {
-      "id": "deliveries.retry",
-      "group": "Routing",
-      "label": "Retry deliveries",
-      "description": "Retry a failed notification.",
-      "default_roles": ["owner", "admin"],
-      "editable_roles": ["admin", "responder", "viewer"],
-      "requires": ["deliveries.view"],
-      "sensitive": false,
-      "api": ["POST /v1/notification-deliveries/:id/retry"],
-      "ui": ["Retry delivery button"]
-    },
-    {
-      "id": "users.manage",
-      "group": "People and schedules",
-      "label": "Manage users and channels",
-      "description": "Add, edit, pause, and remove responders and their channels.",
-      "default_roles": ["owner", "admin"],
-      "editable_roles": ["admin", "responder", "viewer"],
-      "requires": [],
-      "sensitive": false,
-      "api": [
-        "GET /v1/notification-recipients",
-        "POST /v1/notification-recipients",
-        "PUT /v1/notification-recipients/:id",
-        "DELETE /v1/notification-recipients/:id",
-        "GET /v1/notification-users",
-        "POST /v1/notification-users",
-        "PUT /v1/notification-users/:handle",
-        "DELETE /v1/notification-users/:handle"
-      ],
-      "ui": ["nav:Users & channels"]
-    },
-    {
-      "id": "responders.view",
-      "group": "People and schedules",
-      "label": "See who can be assigned",
-      "description": "List responders (without contact details) and team leads.",
-      "default_roles": ["owner", "admin", "responder"],
-      "editable_roles": ["admin", "responder", "viewer"],
-      "requires": [],
-      "sensitive": false,
-      "api": ["GET /v1/responders", "GET /v1/team-leads"],
-      "ui": ["Assignee picker", "Team lead names"]
-    },
-    {
-      "id": "teamleads.manage",
-      "group": "People and schedules",
-      "label": "Manage team leads",
-      "description": "Choose or clear the lead of a team.",
-      "default_roles": ["owner", "admin"],
-      "editable_roles": ["admin", "responder", "viewer"],
-      "requires": ["users.manage"],
-      "sensitive": false,
-      "api": ["PUT /v1/team-leads/:team", "DELETE /v1/team-leads/:team"],
-      "ui": ["Team leads panel"]
-    },
-    {
-      "id": "schedules.view",
-      "group": "People and schedules",
-      "label": "See on-call schedules",
-      "description": "Read schedules.",
-      "default_roles": ["owner", "admin", "responder", "viewer", "integration"],
-      "editable_roles": ["admin", "responder", "viewer", "integration"],
-      "requires": [],
-      "sensitive": false,
-      "api": ["GET /v1/schedules"],
-      "ui": ["On-call schedule list"]
-    },
-    {
-      "id": "schedules.manage",
-      "group": "People and schedules",
-      "label": "Manage on-call schedules",
-      "description": "Create, edit, and delete schedules.",
-      "default_roles": ["owner", "admin"],
-      "editable_roles": ["admin", "responder", "viewer"],
-      "requires": ["schedules.view", "users.manage"],
-      "sensitive": false,
-      "api": [
-        "POST /v1/schedules",
-        "PUT /v1/schedules/:id",
-        "DELETE /v1/schedules/:id"
-      ],
-      "ui": ["nav:On-call schedules"]
-    },
-    {
-      "id": "shifts.view",
-      "group": "People and schedules",
-      "label": "See shifts and who is on call",
-      "description": "Planned shifts and who is on call now.",
-      "default_roles": ["owner", "admin", "responder", "viewer"],
-      "editable_roles": ["admin", "responder", "viewer"],
-      "requires": ["schedules.view"],
-      "sensitive": false,
-      "api": ["GET /v1/schedules/:id/shifts", "GET /v1/schedules/:id/on-call"],
-      "ui": ["Shifts list", "On call now"]
-    },
-    {
-      "id": "shifts.manage",
-      "group": "People and schedules",
-      "label": "Plan and edit shifts",
-      "description": "Propose and apply a shift plan, and change or remove shifts.",
-      "default_roles": ["owner", "admin"],
-      "editable_roles": ["admin", "responder", "viewer"],
-      "requires": ["schedules.manage", "shifts.view"],
-      "sensitive": false,
-      "api": [
-        "POST /v1/schedules/:id/plan",
-        "POST /v1/schedules/:id/plan/apply",
-        "PUT /v1/schedules/:id/shifts/:shift_id",
-        "DELETE /v1/schedules/:id/shifts/:shift_id"
-      ],
-      "ui": ["Plan shifts button", "Shift editor"]
-    },
-    {
-      "id": "timeoff.view",
-      "group": "People and schedules",
-      "label": "See time off",
-      "description": "List upcoming time off.",
-      "default_roles": ["owner", "admin", "responder", "viewer"],
-      "editable_roles": ["admin", "responder", "viewer"],
-      "requires": [],
-      "sensitive": false,
-      "api": ["GET /v1/unavailability"],
-      "ui": ["Time off list"]
-    },
-    {
-      "id": "timeoff.manage",
-      "group": "People and schedules",
-      "label": "Record time off",
-      "description": "Record and remove time off. Owners and admins can do this for anyone; everyone else only for themselves.",
-      "default_roles": ["owner", "admin", "responder"],
-      "editable_roles": ["admin", "responder", "viewer"],
-      "requires": ["timeoff.view"],
-      "sensitive": false,
-      "api": ["POST /v1/unavailability", "DELETE /v1/unavailability/:id"],
-      "ui": ["Add and remove time off"]
-    },
-    {
-      "id": "access.keys",
-      "group": "Administration",
-      "label": "Manage API keys",
-      "description": "Create, edit, rotate, and revoke tenant API keys.",
-      "default_roles": ["owner", "admin"],
-      "editable_roles": ["admin"],
-      "requires": [],
-      "sensitive": true,
-      "api": [
-        "GET /v1/api-keys",
-        "POST /v1/api-keys",
-        "PUT /v1/api-keys/:id",
-        "DELETE /v1/api-keys/:id",
-        "POST /v1/api-keys/:id/rotate"
-      ],
-      "ui": ["nav:Access & roles"]
-    },
-    {
-      "id": "access.accounts",
-      "group": "Administration",
-      "label": "Manage login accounts",
-      "description": "Create login accounts and enable or disable them.",
-      "default_roles": ["owner", "admin"],
-      "editable_roles": ["admin"],
-      "requires": [],
-      "sensitive": true,
-      "api": [
-        "GET /v1/auth/accounts",
-        "POST /v1/auth/accounts",
-        "PUT /v1/auth/accounts/:id/active",
-        "POST /v1/auth/setup"
-      ],
-      "ui": ["Login accounts (Account page)"]
-    },
-    {
-      "id": "access.recover",
-      "group": "Administration",
-      "label": "Reset account passwords",
-      "description": "Reset a login account's password and sign it out everywhere.",
-      "default_roles": ["owner"],
-      "editable_roles": [],
-      "requires": [],
-      "sensitive": true,
-      "api": ["POST /v1/auth/recover"],
-      "ui": ["Password reset"]
-    },
-    {
-      "id": "tenants.manage",
-      "group": "Administration",
-      "label": "See all tenants",
-      "description": "List tenants.",
-      "default_roles": ["owner"],
-      "editable_roles": [],
-      "requires": [],
-      "sensitive": true,
-      "api": ["GET /v1/tenants"],
-      "ui": ["nav:Tenants"]
-    },
-    {
-      "id": "permissions.view",
-      "group": "Administration",
-      "label": "See roles and permissions",
-      "description": "Read the permission matrix.",
-      "default_roles": ["owner", "admin"],
-      "editable_roles": ["admin"],
-      "requires": [],
-      "sensitive": false,
-      "api": ["GET /v1/permissions"],
-      "ui": ["nav:Roles & permissions"]
-    },
-    {
-      "id": "permissions.manage",
-      "group": "Administration",
-      "label": "Change roles and permissions",
-      "description": "Change what each role can do. Only owners, and this cannot be delegated.",
-      "default_roles": ["owner"],
-      "editable_roles": [],
-      "requires": ["permissions.view"],
-      "sensitive": true,
-      "api": ["PUT /v1/permissions", "POST /v1/permissions/reset"],
-      "ui": ["Permission editor"]
-    }
-  ],
-  "unprotected": [
-    "GET /healthz",
-    "GET /docs",
-    "GET /docs/",
-    "GET /openapi.yaml",
-    "POST /v1/auth/login",
-    "POST /v1/auth/logout",
-    "GET /v1/auth/me",
-    "GET /v1/auth/sessions",
-    "DELETE /v1/auth/sessions/:id",
-    "GET /v1/tenant",
-    "GET /v1/me/responder",
-    "GET /v1/permissions/me",
-    "POST /v1/tenants",
-    "POST /v1/tenants/:tenant_id/rotate-key",
-    "GET /v1/tenants/:tenant_id/api-keys",
-    "PUT /v1/tenants/:tenant_id/api-keys/:id",
-    "DELETE /v1/tenants/:tenant_id/api-keys/:id",
-    "POST /v1/tenants/:tenant_id/api-keys/:id/rotate"
-  ]
+ "roles": [
+  "owner",
+  "admin",
+  "responder",
+  "viewer",
+  "integration"
+ ],
+ "capabilities": [
+  {
+   "id": "relays.view",
+   "group": "Relays",
+   "label": "See relays",
+   "description": "Open the relay list and a relay's details and timeline.",
+   "default_roles": [
+    "owner",
+    "admin",
+    "responder",
+    "viewer",
+    "integration"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer",
+    "integration"
+   ],
+   "requires": [],
+   "sensitive": false,
+   "api": [
+    "GET /v1/incidents",
+    "GET /v1/incidents/:id",
+    "GET /v1/incidents/:id/events",
+    "GET /v1/incidents/:id/routing"
+   ],
+   "ui": [
+    "nav:Relay desk",
+    "Relay details panel"
+   ]
+  },
+  {
+   "id": "relays.create",
+   "group": "Relays",
+   "label": "Create relays",
+   "description": "Raise a relay by hand or send one through the Alert API.",
+   "default_roles": [
+    "owner",
+    "admin",
+    "responder",
+    "integration"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer",
+    "integration"
+   ],
+   "requires": [],
+   "sensitive": false,
+   "api": [
+    "POST /v1/alerts"
+   ],
+   "ui": [
+    "nav:New relay"
+   ]
+  },
+  {
+   "id": "relays.respond",
+   "group": "Relays",
+   "label": "Acknowledge and resolve",
+   "description": "Acknowledge a relay and resolve it with a resolution note.",
+   "default_roles": [
+    "owner",
+    "admin",
+    "responder"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "requires": [
+    "relays.view"
+   ],
+   "sensitive": false,
+   "api": [
+    "POST /v1/incidents/:id/acknowledge",
+    "POST /v1/incidents/:id/resolve"
+   ],
+   "ui": [
+    "Acknowledge and Resolve buttons"
+   ]
+  },
+  {
+   "id": "relays.assign",
+   "group": "Relays",
+   "label": "Assign relays",
+   "description": "Assign a relay, and answer assignment requests sent to you.",
+   "default_roles": [
+    "owner",
+    "admin",
+    "responder"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "requires": [
+    "relays.view",
+    "responders.view"
+   ],
+   "sensitive": false,
+   "api": [
+    "POST /v1/incidents/:id/assign",
+    "GET /v1/assignment-requests",
+    "POST /v1/assignment-requests/:id/accept",
+    "POST /v1/assignment-requests/:id/decline"
+   ],
+   "ui": [
+    "Assign… action",
+    "Needs your attention: assignment requests"
+   ]
+  },
+  {
+   "id": "relays.spike",
+   "group": "Relays",
+   "label": "Raise and answer spikes",
+   "description": "Flag a mistaken assignment to a team lead, and answer spikes sent to you.",
+   "default_roles": [
+    "owner",
+    "admin",
+    "responder"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "requires": [
+    "relays.view",
+    "responders.view"
+   ],
+   "sensitive": false,
+   "api": [
+    "POST /v1/incidents/:id/spike",
+    "GET /v1/spikes",
+    "POST /v1/spikes/:id/resolve"
+   ],
+   "ui": [
+    "Raise spike button",
+    "Needs your attention: spikes"
+   ]
+  },
+  {
+   "id": "relays.merge",
+   "group": "Relays",
+   "label": "Merge duplicate relays",
+   "description": "Merge suggested duplicates into one relay, and reverse a merge.",
+   "default_roles": [
+    "owner",
+    "admin",
+    "responder"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "requires": [
+    "relays.view",
+    "intelligence.view"
+   ],
+   "sensitive": false,
+   "api": [
+    "POST /v1/incidents/:id/merge",
+    "POST /v1/incidents/:id/unmerge"
+   ],
+   "ui": [
+    "Merge and Unmerge buttons"
+   ]
+  },
+  {
+   "id": "relays.reroute",
+   "group": "Relays",
+   "label": "Change or revert a relay's route",
+   "description": "Give a relay a different relay route, or undo the last routing change (including one made by a rule).",
+   "default_roles": [
+    "owner",
+    "admin"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "requires": [
+    "relays.view",
+    "routes.view"
+   ],
+   "sensitive": false,
+   "api": [
+    "POST /v1/incidents/:id/route",
+    "POST /v1/incidents/:id/route/revert"
+   ],
+   "ui": [
+    "Change route and Revert buttons",
+    "Why this route? panel actions"
+   ]
+  },
+  {
+   "id": "relays.demo",
+   "group": "Relays",
+   "label": "Run the demo flow",
+   "description": "Create a rehearsal relay that sends nothing.",
+   "default_roles": [
+    "owner",
+    "admin",
+    "responder"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "requires": [
+    "relays.view"
+   ],
+   "sensitive": false,
+   "api": [
+    "POST /v1/demo/relay"
+   ],
+   "ui": [
+    "nav:Demo flow"
+   ]
+  },
+  {
+   "id": "analytics.counts",
+   "group": "Insights",
+   "label": "See relay counts",
+   "description": "The live relay graph and counts by source and assignee.",
+   "default_roles": [
+    "owner",
+    "admin",
+    "responder",
+    "viewer",
+    "integration"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer",
+    "integration"
+   ],
+   "requires": [],
+   "sensitive": false,
+   "api": [
+    "GET /v1/analytics/incidents"
+   ],
+   "ui": [
+    "Live relay graph"
+   ]
+  },
+  {
+   "id": "analytics.performance",
+   "group": "Insights",
+   "label": "See performance",
+   "description": "Turnaround and completion times by person and team, and the leaderboard.",
+   "default_roles": [
+    "owner",
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "requires": [],
+   "sensitive": false,
+   "api": [
+    "GET /v1/analytics/performance"
+   ],
+   "ui": [
+    "nav:Analysis"
+   ]
+  },
+  {
+   "id": "intelligence.view",
+   "group": "Insights",
+   "label": "See relay intelligence",
+   "description": "Duplicate suggestions, relay groups, and anomalies.",
+   "default_roles": [
+    "owner",
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "requires": [],
+   "sensitive": false,
+   "api": [
+    "GET /v1/intelligence/duplicates",
+    "GET /v1/intelligence/merged",
+    "GET /v1/intelligence/groups",
+    "GET /v1/intelligence/anomalies",
+    "GET /v1/relay-group-rules"
+   ],
+   "ui": [
+    "nav:Intelligence"
+   ]
+  },
+  {
+   "id": "intelligence.rules",
+   "group": "Insights",
+   "label": "Manage group rules",
+   "description": "Create, edit, reorder, and delete relay grouping rules.",
+   "default_roles": [
+    "owner",
+    "admin"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "requires": [
+    "intelligence.view"
+   ],
+   "sensitive": false,
+   "api": [
+    "POST /v1/relay-group-rules",
+    "POST /v1/relay-group-rules/reorder",
+    "PUT /v1/relay-group-rules/:id",
+    "DELETE /v1/relay-group-rules/:id"
+   ],
+   "ui": [
+    "Group rules editor"
+   ]
+  },
+  {
+   "id": "routes.view",
+   "group": "Routing",
+   "label": "See relay routes",
+   "description": "Read relay routes (used to choose a route when creating a relay).",
+   "default_roles": [
+    "owner",
+    "admin",
+    "responder",
+    "viewer",
+    "integration"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer",
+    "integration"
+   ],
+   "requires": [],
+   "sensitive": false,
+   "api": [
+    "GET /v1/escalation-policies"
+   ],
+   "ui": [
+    "Relay route picker"
+   ]
+  },
+  {
+   "id": "routes.manage",
+   "group": "Routing",
+   "label": "Manage relay routes",
+   "description": "Create, edit, and delete relay routes.",
+   "default_roles": [
+    "owner",
+    "admin"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "requires": [
+    "routes.view",
+    "users.manage",
+    "schedules.view"
+   ],
+   "sensitive": false,
+   "api": [
+    "POST /v1/escalation-policies",
+    "PUT /v1/escalation-policies/:id",
+    "DELETE /v1/escalation-policies/:id"
+   ],
+   "ui": [
+    "nav:Relay routes"
+   ]
+  },
+  {
+   "id": "routing.view",
+   "group": "Routing",
+   "label": "See routing rules",
+   "description": "Read routing rules, their decision log, and notices to owners.",
+   "default_roles": [
+    "owner",
+    "admin"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "requires": [],
+   "sensitive": false,
+   "api": [
+    "GET /v1/routing-rules",
+    "GET /v1/routing-decisions",
+    "GET /v1/system-notices"
+   ],
+   "ui": [
+    "nav:Routing rules"
+   ]
+  },
+  {
+   "id": "routing.manage",
+   "group": "Routing",
+   "label": "Manage routing rules",
+   "description": "Create, change, replay, reorder, and delete rules that give new relays a route, and switch them between off, dry run, and active.",
+   "default_roles": [
+    "owner",
+    "admin"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "requires": [
+    "routing.view",
+    "routes.view"
+   ],
+   "sensitive": false,
+   "api": [
+    "POST /v1/routing-rules",
+    "POST /v1/routing-rules/reorder",
+    "POST /v1/routing-rules/replay",
+    "PUT /v1/routing-rules/:id",
+    "DELETE /v1/routing-rules/:id"
+   ],
+   "ui": [
+    "Routing rule editor",
+    "Mode switch",
+    "Replay"
+   ]
+  },
+  {
+   "id": "connections.manage",
+   "group": "Routing",
+   "label": "Manage connections",
+   "description": "Add, edit, validate, and remove inbound connections.",
+   "default_roles": [
+    "owner",
+    "admin"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "requires": [],
+   "sensitive": false,
+   "api": [
+    "GET /v1/integration-catalog",
+    "GET /v1/integrations",
+    "POST /v1/integrations",
+    "PUT /v1/integrations/:id",
+    "DELETE /v1/integrations/:id",
+    "POST /v1/integrations/:id/validate"
+   ],
+   "ui": [
+    "nav:Connections"
+   ]
+  },
+  {
+   "id": "deliveries.view",
+   "group": "Routing",
+   "label": "See notification deliveries",
+   "description": "The queue of notifications and their delivery status.",
+   "default_roles": [
+    "owner",
+    "admin"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "requires": [],
+   "sensitive": false,
+   "api": [
+    "GET /v1/notification-deliveries"
+   ],
+   "ui": [
+    "nav:Notification deliveries"
+   ]
+  },
+  {
+   "id": "deliveries.retry",
+   "group": "Routing",
+   "label": "Retry deliveries",
+   "description": "Retry a failed notification.",
+   "default_roles": [
+    "owner",
+    "admin"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "requires": [
+    "deliveries.view"
+   ],
+   "sensitive": false,
+   "api": [
+    "POST /v1/notification-deliveries/:id/retry"
+   ],
+   "ui": [
+    "Retry delivery button"
+   ]
+  },
+  {
+   "id": "users.manage",
+   "group": "People and schedules",
+   "label": "Manage users and channels",
+   "description": "Add, edit, pause, and remove responders and their channels.",
+   "default_roles": [
+    "owner",
+    "admin"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "requires": [],
+   "sensitive": false,
+   "api": [
+    "GET /v1/notification-recipients",
+    "POST /v1/notification-recipients",
+    "PUT /v1/notification-recipients/:id",
+    "DELETE /v1/notification-recipients/:id",
+    "GET /v1/notification-users",
+    "POST /v1/notification-users",
+    "PUT /v1/notification-users/:handle",
+    "DELETE /v1/notification-users/:handle"
+   ],
+   "ui": [
+    "nav:Users & channels"
+   ]
+  },
+  {
+   "id": "responders.view",
+   "group": "People and schedules",
+   "label": "See who can be assigned",
+   "description": "List responders (without contact details) and team leads.",
+   "default_roles": [
+    "owner",
+    "admin",
+    "responder"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "requires": [],
+   "sensitive": false,
+   "api": [
+    "GET /v1/responders",
+    "GET /v1/team-leads"
+   ],
+   "ui": [
+    "Assignee picker",
+    "Team lead names"
+   ]
+  },
+  {
+   "id": "teamleads.manage",
+   "group": "People and schedules",
+   "label": "Manage team leads",
+   "description": "Choose or clear the lead of a team.",
+   "default_roles": [
+    "owner",
+    "admin"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "requires": [
+    "users.manage"
+   ],
+   "sensitive": false,
+   "api": [
+    "PUT /v1/team-leads/:team",
+    "DELETE /v1/team-leads/:team"
+   ],
+   "ui": [
+    "Team leads panel"
+   ]
+  },
+  {
+   "id": "schedules.view",
+   "group": "People and schedules",
+   "label": "See on-call schedules",
+   "description": "Read schedules.",
+   "default_roles": [
+    "owner",
+    "admin",
+    "responder",
+    "viewer",
+    "integration"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer",
+    "integration"
+   ],
+   "requires": [],
+   "sensitive": false,
+   "api": [
+    "GET /v1/schedules"
+   ],
+   "ui": [
+    "On-call schedule list"
+   ]
+  },
+  {
+   "id": "schedules.manage",
+   "group": "People and schedules",
+   "label": "Manage on-call schedules",
+   "description": "Create, edit, and delete schedules.",
+   "default_roles": [
+    "owner",
+    "admin"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "requires": [
+    "schedules.view",
+    "users.manage"
+   ],
+   "sensitive": false,
+   "api": [
+    "POST /v1/schedules",
+    "PUT /v1/schedules/:id",
+    "DELETE /v1/schedules/:id"
+   ],
+   "ui": [
+    "nav:On-call schedules"
+   ]
+  },
+  {
+   "id": "shifts.view",
+   "group": "People and schedules",
+   "label": "See shifts and who is on call",
+   "description": "Planned shifts and who is on call now.",
+   "default_roles": [
+    "owner",
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "requires": [
+    "schedules.view"
+   ],
+   "sensitive": false,
+   "api": [
+    "GET /v1/schedules/:id/shifts",
+    "GET /v1/schedules/:id/on-call"
+   ],
+   "ui": [
+    "Shifts list",
+    "On call now"
+   ]
+  },
+  {
+   "id": "shifts.manage",
+   "group": "People and schedules",
+   "label": "Plan and edit shifts",
+   "description": "Propose and apply a shift plan, and change or remove shifts.",
+   "default_roles": [
+    "owner",
+    "admin"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "requires": [
+    "schedules.manage",
+    "shifts.view"
+   ],
+   "sensitive": false,
+   "api": [
+    "POST /v1/schedules/:id/plan",
+    "POST /v1/schedules/:id/plan/apply",
+    "PUT /v1/schedules/:id/shifts/:shift_id",
+    "DELETE /v1/schedules/:id/shifts/:shift_id"
+   ],
+   "ui": [
+    "Plan shifts button",
+    "Shift editor"
+   ]
+  },
+  {
+   "id": "timeoff.view",
+   "group": "People and schedules",
+   "label": "See time off",
+   "description": "List upcoming time off.",
+   "default_roles": [
+    "owner",
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "requires": [],
+   "sensitive": false,
+   "api": [
+    "GET /v1/unavailability"
+   ],
+   "ui": [
+    "Time off list"
+   ]
+  },
+  {
+   "id": "timeoff.manage",
+   "group": "People and schedules",
+   "label": "Record time off",
+   "description": "Record and remove time off. Owners and admins can do this for anyone; everyone else only for themselves.",
+   "default_roles": [
+    "owner",
+    "admin",
+    "responder"
+   ],
+   "editable_roles": [
+    "admin",
+    "responder",
+    "viewer"
+   ],
+   "requires": [
+    "timeoff.view"
+   ],
+   "sensitive": false,
+   "api": [
+    "POST /v1/unavailability",
+    "DELETE /v1/unavailability/:id"
+   ],
+   "ui": [
+    "Add and remove time off"
+   ]
+  },
+  {
+   "id": "access.keys",
+   "group": "Administration",
+   "label": "Manage API keys",
+   "description": "Create, edit, rotate, and revoke tenant API keys.",
+   "default_roles": [
+    "owner",
+    "admin"
+   ],
+   "editable_roles": [
+    "admin"
+   ],
+   "requires": [],
+   "sensitive": true,
+   "api": [
+    "GET /v1/api-keys",
+    "POST /v1/api-keys",
+    "PUT /v1/api-keys/:id",
+    "DELETE /v1/api-keys/:id",
+    "POST /v1/api-keys/:id/rotate"
+   ],
+   "ui": [
+    "nav:Access & roles"
+   ]
+  },
+  {
+   "id": "access.accounts",
+   "group": "Administration",
+   "label": "Manage login accounts",
+   "description": "Create login accounts and enable or disable them.",
+   "default_roles": [
+    "owner",
+    "admin"
+   ],
+   "editable_roles": [
+    "admin"
+   ],
+   "requires": [],
+   "sensitive": true,
+   "api": [
+    "GET /v1/auth/accounts",
+    "POST /v1/auth/accounts",
+    "PUT /v1/auth/accounts/:id/active",
+    "POST /v1/auth/setup"
+   ],
+   "ui": [
+    "Login accounts (Account page)"
+   ]
+  },
+  {
+   "id": "access.recover",
+   "group": "Administration",
+   "label": "Reset account passwords",
+   "description": "Reset a login account's password and sign it out everywhere.",
+   "default_roles": [
+    "owner"
+   ],
+   "editable_roles": [],
+   "requires": [],
+   "sensitive": true,
+   "api": [
+    "POST /v1/auth/recover"
+   ],
+   "ui": [
+    "Password reset"
+   ]
+  },
+  {
+   "id": "tenants.manage",
+   "group": "Administration",
+   "label": "See all tenants",
+   "description": "List tenants.",
+   "default_roles": [
+    "owner"
+   ],
+   "editable_roles": [],
+   "requires": [],
+   "sensitive": true,
+   "api": [
+    "GET /v1/tenants"
+   ],
+   "ui": [
+    "nav:Tenants"
+   ]
+  },
+  {
+   "id": "permissions.view",
+   "group": "Administration",
+   "label": "See roles and permissions",
+   "description": "Read the permission matrix.",
+   "default_roles": [
+    "owner",
+    "admin"
+   ],
+   "editable_roles": [
+    "admin"
+   ],
+   "requires": [],
+   "sensitive": false,
+   "api": [
+    "GET /v1/permissions"
+   ],
+   "ui": [
+    "nav:Roles & permissions"
+   ]
+  },
+  {
+   "id": "permissions.manage",
+   "group": "Administration",
+   "label": "Change roles and permissions",
+   "description": "Change what each role can do. Only owners, and this cannot be delegated.",
+   "default_roles": [
+    "owner"
+   ],
+   "editable_roles": [],
+   "requires": [
+    "permissions.view"
+   ],
+   "sensitive": true,
+   "api": [
+    "PUT /v1/permissions",
+    "POST /v1/permissions/reset"
+   ],
+   "ui": [
+    "Permission editor"
+   ]
+  }
+ ],
+ "unprotected": [
+  "GET /healthz",
+  "GET /docs",
+  "GET /docs/",
+  "GET /openapi.yaml",
+  "POST /v1/auth/login",
+  "POST /v1/auth/logout",
+  "GET /v1/auth/me",
+  "GET /v1/auth/sessions",
+  "DELETE /v1/auth/sessions/:id",
+  "GET /v1/tenant",
+  "GET /v1/me/responder",
+  "GET /v1/permissions/me",
+  "POST /v1/tenants",
+  "POST /v1/tenants/:tenant_id/rotate-key",
+  "GET /v1/tenants/:tenant_id/api-keys",
+  "PUT /v1/tenants/:tenant_id/api-keys/:id",
+  "DELETE /v1/tenants/:tenant_id/api-keys/:id",
+  "POST /v1/tenants/:tenant_id/api-keys/:id/rotate"
+ ]
 }

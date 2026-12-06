@@ -355,7 +355,7 @@ struct GroupRuleRow {
     updated_at: DateTime<Utc>,
 }
 
-fn parse_conditions(value: &Value) -> Result<Vec<ai::RuleCondition>, String> {
+pub(crate) fn parse_conditions(value: &Value) -> Result<Vec<ai::RuleCondition>, String> {
     let list = value.as_array().ok_or_else(|| "conditions must be an array".to_string())?;
     if list.is_empty() || list.len() > 10 {
         return Err("a rule needs between 1 and 10 conditions".into());

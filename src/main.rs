@@ -25,6 +25,7 @@ mod permissions;
 mod relay_intelligence;
 mod relay_workflow;
 mod routes;
+mod routing;
 mod shift_planner;
 mod shift_planning;
 
@@ -819,7 +820,7 @@ async fn create_alert(
         }
     }
     // Only reopen a resolved incident on a fresh firing; otherwise refresh its details.
-    let row = sqlx
+    let mut row = sqlx
         ::query_as::<_, Incident>(
             r#"
         INSERT INTO incidents (tenant_id,dedup_key,title,description,severity,status,source,service,labels,metadata,escalation_policy_id)
@@ -848,6 +849,32 @@ async fn create_alert(
         .bind(input.metadata)
         .bind(input.escalation_policy_id)
         .fetch_one(&state.db).await?;
+    // A new relay that arrived without a route may be given one by a routing rule. Any failure here leaves the
+    // relay exactly as it arrived, so this can never make things worse than before.
+    if
+        row.status == "triggered" &&
+        row.created_at == row.updated_at &&
+        row.escalation_policy_id.is_none()
+    {
+        let relay = routing::NewRelay {
+            id: row.id,
+            incident_number: &row.incident_number,
+            title: &row.title,
+            description: &row.description,
+            severity: &row.severity,
+            source: &row.source,
+            service: &row.service,
+            labels: &row.labels,
+        };
+        match routing::apply_rules(&state.db, tenant_id, &relay).await {
+            Ok(Some(route_id)) => {
+                row.escalation_policy_id = Some(route_id);
+            }
+            Ok(None) => {}
+            Err(error) =>
+                tracing::warn!(%error, "routing rules could not be evaluated; the relay keeps the route it arrived with"),
+        }
+    }
     if row.status == "triggered" {
         if let Some(policy_id) = row.escalation_policy_id {
             sqlx

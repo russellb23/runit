@@ -76,6 +76,17 @@ pub async fn run_worker(db: PgPool) {
             return;
         }
     };
+    // Owner notices are e-mailed from their own task: a slow or unreachable mail server must never delay a page.
+    let notice_db = db.clone();
+    tokio::spawn(async move {
+        let mut notice_tick = tokio::time::interval(Duration::from_secs(10));
+        loop {
+            notice_tick.tick().await;
+            if let Err(error) = crate::routing::process_system_notices(&notice_db).await {
+                tracing::error!(%error, "owner notice iteration failed");
+            }
+        }
+    });
     let mut tick = tokio::time::interval(Duration::from_secs(2));
     loop {
         tick.tick().await;
