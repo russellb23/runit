@@ -12,6 +12,7 @@ import {
 import { MAPS_TO_TARGETS, previewMapping } from "./connectorMapping";
 
 type Incident = {
+  escalation_policy_id?: string | null;
   id: string;
   incident_number: string;
   title: string;
@@ -301,6 +302,87 @@ type OnCallNow = {
   source: "shift" | "rotation" | null;
   ends_at: string | null;
 };
+type RoutingRule = {
+  id: string;
+  name: string;
+  mode: "off" | "dry_run" | "active";
+  position: number;
+  conditions: RuleCondition[];
+  route_id: string | null;
+  route_name: string | null;
+  hourly_limit: number;
+  tripped_at: string | null;
+  activated_at: string | null;
+  created_by: string;
+  stats: {
+    applied_24h: number;
+    would_apply_24h: number;
+    failed_24h: number;
+    applied_1h: number;
+  };
+};
+type RoutingDecision = {
+  id: string;
+  incident_id: string;
+  incident_number: string;
+  incident_title: string;
+  rule_id: string | null;
+  rule_name: string;
+  kind: "rule" | "manual" | "revert";
+  outcome: "applied" | "would_apply" | "skipped" | "failed" | "reverted";
+  from_route: string | null;
+  to_route: string | null;
+  from_route_id: string | null;
+  to_route_id: string | null;
+  reason: string;
+  actor: string;
+  created_at: string;
+};
+type SystemNotice = {
+  id: string;
+  kind: string;
+  subject: string;
+  body: string;
+  status: "pending" | "sent" | "failed";
+  last_error: string;
+  created_at: string;
+  sent_at: string | null;
+};
+type ReplayResult = {
+  days: number;
+  relays_in_window: number;
+  unrouted_scanned: number;
+  matched: number;
+  peak_per_hour: number;
+  suggested_hourly_limit: number;
+  by_severity: Record<string, number>;
+  top_assignees: { handle: string; relays: number }[];
+  samples: {
+    id: string;
+    incident_number: string;
+    title: string;
+    severity: string;
+    service: string;
+    assignee: string | null;
+    created_at: string;
+  }[];
+  note: string;
+};
+type RuleEditor = {
+  id?: string;
+  name: string;
+  mode: "off" | "dry_run" | "active";
+  conditions: RuleCondition[];
+  route_id: string;
+  hourly_limit: number;
+};
+type RelayRouting = {
+  route_id: string | null;
+  route_name: string | null;
+  status: string;
+  can_revert: boolean;
+  decisions: RoutingDecision[];
+};
 type PermCapability = {
   id: string;
   group: string;
@@ -485,6 +567,22 @@ const RULE_OPS: Record<string, string> = {
   contains: "contains",
   starts_with: "starts with",
 };
+const describeConditions = (c: RuleCondition[]) =>
+  c
+    .map((x) => `${x.field} ${RULE_OPS[x.op] || x.op} "${x.value}"`)
+    .join(" and ");
+const MODE_LABEL: Record<string, string> = {
+  off: "Off",
+  dry_run: "Dry run",
+  active: "Active",
+};
+const OUTCOME_LABEL: Record<string, string> = {
+  applied: "Applied",
+  would_apply: "Would apply (dry run)",
+  skipped: "Skipped",
+  failed: "Failed",
+  reverted: "Reverted",
+};
 const describeRule = (r: GroupRule) =>
   r.conditions
     .map((c) => `${c.field} ${RULE_OPS[c.op] || c.op} "${c.value}"`)
@@ -621,6 +719,23 @@ export default function Home() {
   const [ruleDraft, setRuleDraft] = useState<RuleDraft | null>(null);
   const [dismissed, setDismissed] = useState<string[]>([]);
   const [intelBusy, setIntelBusy] = useState(false);
+  const [routingRules, setRoutingRules] = useState<RoutingRule[]>([]);
+  const [routingDecisions, setRoutingDecisions] = useState<RoutingDecision[]>(
+    [],
+  );
+  const [notices, setNotices] = useState<SystemNotice[]>([]);
+  const [ruleEditor, setRuleEditor] = useState<RuleEditor | null>(null);
+  const [replay, setReplay] = useState<ReplayResult | null>(null);
+  const [replayDays, setReplayDays] = useState(7);
+  const [decisionFilter, setDecisionFilter] = useState({
+    rule: "",
+    outcome: "",
+  });
+  const [routingBusy, setRoutingBusy] = useState(false);
+  const [whyRelay, setWhyRelay] = useState<Incident | null>(null);
+  const [relayRouting, setRelayRouting] = useState<RelayRouting | null>(null);
+  const [rerouteChoice, setRerouteChoice] = useState("");
+  const [rerouteReason, setRerouteReason] = useState("");
   const [perms, setPerms] = useState<{
     role: string;
     capabilities: string[];
@@ -683,6 +798,7 @@ export default function Home() {
     | "analysis"
     | "intelligence"
     | "permissions"
+    | "routingrules"
     | "account"
   >("incidents");
   const [users, setUsers] = useState<NotifyUser[]>([]);
@@ -2737,6 +2853,248 @@ export default function Home() {
       setPermBusy(false);
     }
   };
+  const loadRouting = useCallback(async () => {
+    if (!perms || !perms.capabilities.includes("routing.view")) return;
+    setRoutingBusy(true);
+    try {
+      const q = new URLSearchParams({ days: "7" });
+      if (decisionFilter.rule) q.set("rule_id", decisionFilter.rule);
+      if (decisionFilter.outcome) q.set("outcome", decisionFilter.outcome);
+      const [r, d, n] = await Promise.all([
+        request("/v1/routing-rules", { cache: "no-store" }),
+        request(`/v1/routing-decisions?${q}`, { cache: "no-store" }),
+        request("/v1/system-notices", { cache: "no-store" }),
+      ]);
+      setRoutingRules(r.rules || []);
+      setRoutingDecisions(d.decisions || []);
+      setNotices(n.notices || []);
+    } catch (e) {
+      ping((e as Error).message);
+    } finally {
+      setRoutingBusy(false);
+    }
+  }, [perms, decisionFilter, request]);
+  useEffect(() => {
+    if (page === "routingrules") void loadRouting();
+  }, [page, loadRouting]);
+  const newRuleEditor = (): RuleEditor => ({
+    name: "",
+    mode: "dry_run",
+    conditions: [{ field: "service", op: "equals", value: "" }],
+    route_id: "",
+    hourly_limit: 60,
+  });
+  const editRule = (r: RoutingRule) => {
+    setReplay(null);
+    setRuleEditor({
+      id: r.id,
+      name: r.name,
+      mode: r.mode,
+      conditions: r.conditions.map((c) => ({ ...c })),
+      route_id: r.route_id || "",
+      hourly_limit: r.hourly_limit,
+    });
+  };
+  const setEditorCondition = (index: number, patch: Partial<RuleCondition>) =>
+    setRuleEditor((d) =>
+      d
+        ? {
+            ...d,
+            conditions: d.conditions.map((c, i) =>
+              i === index ? { ...c, ...patch } : c,
+            ),
+          }
+        : d,
+    );
+  const ruleBody = (r: {
+    name: string;
+    mode: string;
+    conditions: RuleCondition[];
+    route_id: string | null;
+    hourly_limit: number;
+  }) => ({
+    name: r.name.trim(),
+    mode: r.mode,
+    conditions: r.conditions.map((c) => ({
+      field: c.field.trim(),
+      op: c.op,
+      value: c.value.trim(),
+    })),
+    route_id: r.route_id || null,
+    hourly_limit: r.hourly_limit,
+  });
+  const saveRoutingRule = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!ruleEditor) return;
+    if (
+      ruleEditor.mode === "active" &&
+      !window.confirm(
+        `Save this rule as Active? New relays that match and have no route will be given the chosen route, and the people on it will be paged. It switches itself to dry run if it routes ${ruleEditor.hourly_limit} relays in an hour.`,
+      )
+    )
+      return;
+    setRoutingBusy(true);
+    try {
+      if (ruleEditor.id)
+        await request(`/v1/routing-rules/${ruleEditor.id}`, {
+          method: "PUT",
+          body: JSON.stringify(ruleBody(ruleEditor)),
+        });
+      else
+        await request("/v1/routing-rules", {
+          method: "POST",
+          body: JSON.stringify(ruleBody(ruleEditor)),
+        });
+      setRuleEditor(null);
+      setReplay(null);
+      ping("Routing rule saved");
+      await loadRouting();
+    } catch (err) {
+      ping((err as Error).message);
+    } finally {
+      setRoutingBusy(false);
+    }
+  };
+  const setRuleMode = async (
+    r: RoutingRule,
+    mode: "off" | "dry_run" | "active",
+  ) => {
+    if (mode === r.mode) return;
+    if (
+      mode === "active" &&
+      !window.confirm(
+        `Make "${r.name}" Active? From now on, new relays that match and arrive without a route are given "${r.route_name || "its route"}" and its people are paged.${r.stats.would_apply_24h ? ` In dry run it would have routed ${r.stats.would_apply_24h} relay${r.stats.would_apply_24h === 1 ? "" : "s"} in the last 24 hours.` : " It has not matched anything in dry run in the last 24 hours."} It switches itself to dry run if it routes ${r.hourly_limit} relays in an hour.`,
+      )
+    )
+      return;
+    try {
+      await request(`/v1/routing-rules/${r.id}`, {
+        method: "PUT",
+        body: JSON.stringify(ruleBody({ ...r, mode })),
+      });
+      ping(`"${r.name}" is now ${MODE_LABEL[mode]}`);
+      await loadRouting();
+    } catch (err) {
+      ping((err as Error).message);
+    }
+  };
+  const moveRoutingRule = async (r: RoutingRule, delta: number) => {
+    const ids = routingRules.map((x) => x.id);
+    const i = ids.indexOf(r.id),
+      j = i + delta;
+    if (j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    try {
+      await request("/v1/routing-rules/reorder", {
+        method: "POST",
+        body: JSON.stringify({ ids }),
+      });
+      await loadRouting();
+    } catch (err) {
+      ping((err as Error).message);
+    }
+  };
+  const deleteRoutingRule = async (r: RoutingRule) => {
+    if (
+      !window.confirm(
+        `Delete the rule "${r.name}"? Relays it already routed keep their routes.`,
+      )
+    )
+      return;
+    try {
+      await request(`/v1/routing-rules/${r.id}`, { method: "DELETE" });
+      ping("Routing rule deleted");
+      await loadRouting();
+    } catch (err) {
+      ping((err as Error).message);
+    }
+  };
+  const runReplay = async () => {
+    if (!ruleEditor) return;
+    setRoutingBusy(true);
+    try {
+      setReplay(
+        await request("/v1/routing-rules/replay", {
+          method: "POST",
+          body: JSON.stringify({
+            conditions: ruleBody(ruleEditor).conditions,
+            days: replayDays,
+          }),
+        }),
+      );
+    } catch (err) {
+      ping((err as Error).message);
+    } finally {
+      setRoutingBusy(false);
+    }
+  };
+  const openWhy = async (rel: Incident) => {
+    setWhyRelay(rel);
+    setRelayRouting(null);
+    setRerouteChoice("");
+    setRerouteReason("");
+    try {
+      setRelayRouting(
+        await request(`/v1/incidents/${rel.id}/routing`, { cache: "no-store" }),
+      );
+    } catch (err) {
+      ping((err as Error).message);
+    }
+  };
+  const afterRouteChange = async (rel: Incident) => {
+    await refresh();
+    await openWhy(rel);
+    await viewRelay(rel.id);
+  };
+  const submitReroute = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!whyRelay || !rerouteChoice) return;
+    const name =
+      policies.find((p) => p.id === rerouteChoice)?.name || "the chosen route";
+    if (
+      !window.confirm(
+        `Change the route of ${whyRelay.incident_number} to "${name}"? ${whyRelay.status === "triggered" ? "Paging restarts from the first step of the new route." : "The relay is already acknowledged, so nobody is paged now."}`,
+      )
+    )
+      return;
+    setRoutingBusy(true);
+    try {
+      await request(`/v1/incidents/${whyRelay.id}/route`, {
+        method: "POST",
+        body: JSON.stringify({
+          route_id: rerouteChoice,
+          reason: rerouteReason,
+        }),
+      });
+      ping(`Route changed to "${name}"`);
+      await afterRouteChange(whyRelay);
+    } catch (err) {
+      ping((err as Error).message);
+    } finally {
+      setRoutingBusy(false);
+    }
+  };
+  const revertRoute = async () => {
+    if (
+      !whyRelay ||
+      !window.confirm(
+        "Undo the last routing change? The relay goes back to the route it had before, which may be none, and paging restarts or stops accordingly.",
+      )
+    )
+      return;
+    setRoutingBusy(true);
+    try {
+      await request(`/v1/incidents/${whyRelay.id}/route/revert`, {
+        method: "POST",
+      });
+      ping("Routing change reverted");
+      await afterRouteChange(whyRelay);
+    } catch (err) {
+      ping((err as Error).message);
+    } finally {
+      setRoutingBusy(false);
+    }
+  };
   const renderPreview = () => {
     if (!editingConnector) return null;
     let parsed: unknown;
@@ -3350,6 +3708,7 @@ export default function Home() {
           </>
         )}
         {(can("routes.manage") ||
+          can("routing.view") ||
           can("deliveries.view") ||
           can("connections.manage")) && (
           <>
@@ -3380,6 +3739,18 @@ export default function Home() {
                   onClick={openPolicies}
                 >
                   ⇧ <span>Relay routes</span>
+                </button>
+              )}
+              {can("routing.view") && (
+                <button
+                  className={`navitem ${navActive === "routingrules" ? "active" : ""}`}
+                  title="Routing rules: automatically choose a route for new relays"
+                  onClick={() => {
+                    setNavActive("routingrules");
+                    setPage("routingrules");
+                  }}
+                >
+                  ⇢ <span>Routing rules</span>
                 </button>
               )}
               {can("deliveries.view") && (
@@ -4020,6 +4391,21 @@ export default function Home() {
                         {selected.description || "No description provided."}
                       </p>
                       <dl className="kv">
+                        <dt>Route</dt>
+                        <dd>
+                          {selected.escalation_policy_id
+                            ? policies.find(
+                                (p) => p.id === selected.escalation_policy_id,
+                              )?.name || "A relay route"
+                            : "No route"}{" "}
+                          <button
+                            type="button"
+                            className="linklike"
+                            onClick={() => openWhy(selected)}
+                          >
+                            Why this route?
+                          </button>
+                        </dd>
                         <dt>Assigned to</dt>
                         <dd>{selected.assignee || "Unassigned"}</dd>
                         <dt>Service</dt>
@@ -4741,6 +5127,300 @@ export default function Home() {
             )}
           </section>
         )}
+        {page === "routingrules" && can("routing.view") && (
+          <section className="panel settings-page routing-page">
+            <div className="heading">
+              <div>
+                <h2>Routing rules</h2>
+                <p>
+                  A rule gives a route to new relays that arrive without one, so
+                  nothing that matches goes unpaged. A rule never replaces a
+                  route the sender chose. Start in <strong>Dry run</strong>: it
+                  records what it would have done and changes nothing. A rule
+                  that routes too many relays in an hour switches itself back to
+                  dry run and notifies the owners.
+                </p>
+              </div>
+              <div className="refresh-control">
+                <button
+                  className="btn"
+                  disabled={routingBusy}
+                  onClick={() => loadRouting()}
+                >
+                  {routingBusy ? "Loading…" : "↻ Refresh"}
+                </button>
+                <button
+                  className="btn primary"
+                  disabled={!can("routing.manage")}
+                  title={
+                    !can("routing.manage")
+                      ? "Your role does not have this permission"
+                      : undefined
+                  }
+                  onClick={() => {
+                    setReplay(null);
+                    setRuleEditor(newRuleEditor());
+                  }}
+                >
+                  ＋ New rule
+                </button>
+              </div>
+            </div>
+            {notices.length > 0 && (
+              <div className="notice-list">
+                <h3>Notices for owners</h3>
+                {notices.slice(0, 5).map((n) => (
+                  <div className={`owner-notice ${n.kind}`} key={n.id}>
+                    <strong>{n.subject.replace("[RelayOps] ", "")}</strong>
+                    <small>
+                      {fmtWhen(n.created_at)} ·{" "}
+                      {n.status === "sent"
+                        ? "e-mailed to the owners"
+                        : n.status === "pending"
+                          ? "e-mail pending"
+                          : `not e-mailed${n.last_error ? `: ${n.last_error}` : ""}`}
+                    </small>
+                    <p>{n.body}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+            {routingRules.length ? (
+              <ol className="rule-list routing-list">
+                {routingRules.map((r, i) => (
+                  <li key={r.id} className={`rule-card ${r.mode}`}>
+                    <div className="rule-main">
+                      <strong>{r.name}</strong>
+                      <small>When {describeConditions(r.conditions)}</small>
+                      <small>
+                        {r.route_id ? (
+                          <>
+                            Gives the relay:{" "}
+                            <strong>{r.route_name || "a relay route"}</strong>
+                          </>
+                        ) : (
+                          <span className="perm-warning">
+                            Its route was deleted, so it cannot apply. Edit it
+                            to choose another.
+                          </span>
+                        )}
+                      </small>
+                      <small>
+                        Last 24 hours: {r.stats.applied_24h} applied ·{" "}
+                        {r.stats.would_apply_24h} would apply ·{" "}
+                        {r.stats.failed_24h} failed · this hour{" "}
+                        {r.stats.applied_1h} of {r.hourly_limit} allowed
+                      </small>
+                      {r.tripped_at && r.mode !== "active" && (
+                        <small className="perm-warning">
+                          Switched to dry run by the circuit breaker on{" "}
+                          {fmtWhen(r.tripped_at)}.
+                        </small>
+                      )}
+                    </div>
+                    <div className="rule-actions">
+                      <label className="rows-per-page">
+                        Mode{" "}
+                        <select
+                          className="control"
+                          aria-label={`Mode of ${r.name}`}
+                          value={r.mode}
+                          disabled={!can("routing.manage")}
+                          title={
+                            !can("routing.manage")
+                              ? "Your role does not have this permission"
+                              : undefined
+                          }
+                          onChange={(e) =>
+                            setRuleMode(
+                              r,
+                              e.target.value as "off" | "dry_run" | "active",
+                            )
+                          }
+                        >
+                          <option value="off">Off</option>
+                          <option value="dry_run">Dry run</option>
+                          <option value="active">Active</option>
+                        </select>
+                      </label>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={!can("routing.manage") || i === 0}
+                        title={
+                          !can("routing.manage")
+                            ? "Your role does not have this permission"
+                            : i === 0
+                              ? "Already first"
+                              : "Check this rule earlier"
+                        }
+                        onClick={() => moveRoutingRule(r, -1)}
+                        aria-label={`Move ${r.name} earlier`}
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={
+                          !can("routing.manage") ||
+                          i === routingRules.length - 1
+                        }
+                        title={
+                          !can("routing.manage")
+                            ? "Your role does not have this permission"
+                            : i === routingRules.length - 1
+                              ? "Already last"
+                              : "Check this rule later"
+                        }
+                        onClick={() => moveRoutingRule(r, 1)}
+                        aria-label={`Move ${r.name} later`}
+                      >
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={!can("routing.manage")}
+                        title={
+                          !can("routing.manage")
+                            ? "Your role does not have this permission"
+                            : undefined
+                        }
+                        onClick={() => editRule(r)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="btn danger"
+                        disabled={!can("routing.manage")}
+                        title={
+                          !can("routing.manage")
+                            ? "Your role does not have this permission"
+                            : undefined
+                        }
+                        onClick={() => deleteRoutingRule(r)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <div className="empty">
+                No routing rules yet. Relays without a route are not paged until
+                someone assigns one.
+              </div>
+            )}
+            <div className="heading">
+              <div>
+                <h3>Decision log</h3>
+                <p>
+                  Every routing decision from the last 7 days, including dry
+                  runs, so you can see what a rule would have done before you
+                  switch it on.
+                </p>
+              </div>
+              <div className="refresh-control">
+                <label className="rows-per-page">
+                  Rule{" "}
+                  <select
+                    className="control"
+                    aria-label="Filter by rule"
+                    value={decisionFilter.rule}
+                    onChange={(e) =>
+                      setDecisionFilter({
+                        ...decisionFilter,
+                        rule: e.target.value,
+                      })
+                    }
+                  >
+                    <option value="">All rules</option>
+                    {routingRules.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="rows-per-page">
+                  Outcome{" "}
+                  <select
+                    className="control"
+                    aria-label="Filter by outcome"
+                    value={decisionFilter.outcome}
+                    onChange={(e) =>
+                      setDecisionFilter({
+                        ...decisionFilter,
+                        outcome: e.target.value,
+                      })
+                    }
+                  >
+                    <option value="">All</option>
+                    {Object.entries(OUTCOME_LABEL).map(([k, l]) => (
+                      <option key={k} value={k}>
+                        {l}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </div>
+            {routingDecisions.length ? (
+              <div className="chart-scroll">
+                <table className="perf-table plan-table">
+                  <thead>
+                    <tr>
+                      <th>When</th>
+                      <th>Relay</th>
+                      <th>Decision</th>
+                      <th>Route change</th>
+                      <th>Why</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {routingDecisions.map((d) => (
+                      <tr key={d.id}>
+                        <td>{fmtWhen(d.created_at)}</td>
+                        <td>
+                          <button
+                            type="button"
+                            className="linklike"
+                            onClick={() => viewRelay(d.incident_id)}
+                          >
+                            {d.incident_number}
+                          </button>
+                          <small className="cell-sub">{d.incident_title}</small>
+                        </td>
+                        <td>
+                          {OUTCOME_LABEL[d.outcome] || d.outcome}
+                          <small className="cell-sub">
+                            {d.kind === "rule"
+                              ? `rule: ${d.rule_name || "deleted rule"}`
+                              : d.kind === "manual"
+                                ? `by ${d.actor}`
+                                : `reverted by ${d.actor}`}
+                          </small>
+                        </td>
+                        <td>
+                          {d.from_route || "no route"} →{" "}
+                          {d.to_route || "no route"}
+                        </td>
+                        <td>{d.reason || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="empty">
+                No routing decisions in the last 7 days.
+              </div>
+            )}
+          </section>
+        )}
         {page === "analysis" && (
           <section className="panel settings-page analysis-page">
             <div className="heading">
@@ -5163,7 +5843,7 @@ export default function Home() {
             )}
           </section>
         )}
-        {" "}
+        \n{" "}
         {page === "users" && (
           <section className="panel settings-page">
             <div className="heading">
@@ -7529,6 +8209,461 @@ export default function Home() {
                 </div>
               ) : (
                 <div className="empty">No upcoming time off recorded.</div>
+              )}
+            </section>
+          </div>
+        )}
+        {ruleEditor && (
+          <div
+            className="veil"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) {
+                setRuleEditor(null);
+                setReplay(null);
+              }
+            }}
+          >
+            <section className="modal rules-modal">
+              <h3>
+                {ruleEditor.id ? "Edit routing rule" : "New routing rule"}
+              </h3>
+              <p>
+                Matches new relays that have no route and gives them one.
+                Matching is case-insensitive and all conditions must hold.
+              </p>
+              <form onSubmit={saveRoutingRule}>
+                <div className="form">
+                  <label className="field">
+                    Rule name
+                    <input
+                      required
+                      maxLength={120}
+                      value={ruleEditor.name}
+                      placeholder="Checkout database alerts"
+                      onChange={(e) =>
+                        setRuleEditor({ ...ruleEditor, name: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label className="field">
+                    Give matching relays this route
+                    <select
+                      required
+                      value={ruleEditor.route_id}
+                      onChange={(e) =>
+                        setRuleEditor({
+                          ...ruleEditor,
+                          route_id: e.target.value,
+                        })
+                      }
+                    >
+                      <option value="" disabled>
+                        Choose a relay route
+                      </option>
+                      {policies.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                          {(p.steps || []).length ? "" : " (no steps)"}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="field">
+                    Mode
+                    <select
+                      value={ruleEditor.mode}
+                      onChange={(e) =>
+                        setRuleEditor({
+                          ...ruleEditor,
+                          mode: e.target.value as "off" | "dry_run" | "active",
+                        })
+                      }
+                    >
+                      <option value="off">Off: ignored</option>
+                      <option value="dry_run">Dry run: only recorded</option>
+                      <option value="active">
+                        Active: routes relays and pages people
+                      </option>
+                    </select>
+                  </label>
+                  <label className="field">
+                    Circuit breaker: most relays per hour
+                    <input
+                      type="number"
+                      min={1}
+                      max={10000}
+                      required
+                      value={ruleEditor.hourly_limit}
+                      onChange={(e) =>
+                        setRuleEditor({
+                          ...ruleEditor,
+                          hourly_limit: Number(e.target.value),
+                        })
+                      }
+                    />
+                    <small className="field-help">
+                      If an active rule routes this many relays within an hour
+                      it switches itself to dry run and tells the owners.
+                    </small>
+                  </label>
+                  <div className="field full">
+                    <span>When all of these are true</span>
+                    {ruleEditor.conditions.map((c, i) => (
+                      <div className="condition-row" key={i}>
+                        <select
+                          aria-label="Field"
+                          value={
+                            c.field.startsWith("labels.") ? "labels." : c.field
+                          }
+                          onChange={(e) =>
+                            setEditorCondition(i, {
+                              field:
+                                e.target.value === "labels."
+                                  ? `labels.${c.field.startsWith("labels.") ? c.field.slice(7) : ""}`
+                                  : e.target.value,
+                            })
+                          }
+                        >
+                          {RULE_FIELDS.filter(
+                            (f) => f !== "status" && f !== "assignee",
+                          ).map((f) => (
+                            <option key={f} value={f}>
+                              {f === "labels." ? "label…" : f}
+                            </option>
+                          ))}
+                        </select>
+                        {c.field.startsWith("labels.") && (
+                          <input
+                            aria-label="Label name"
+                            required
+                            maxLength={64}
+                            placeholder="label name"
+                            value={c.field.slice(7)}
+                            onChange={(e) =>
+                              setEditorCondition(i, {
+                                field: `labels.${e.target.value}`,
+                              })
+                            }
+                          />
+                        )}
+                        <select
+                          aria-label="Condition"
+                          value={c.op}
+                          onChange={(e) =>
+                            setEditorCondition(i, { op: e.target.value })
+                          }
+                        >
+                          {Object.entries(RULE_OPS).map(([k, l]) => (
+                            <option key={k} value={k}>
+                              {l}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          aria-label="Value"
+                          required
+                          maxLength={200}
+                          placeholder="value"
+                          value={c.value}
+                          onChange={(e) =>
+                            setEditorCondition(i, { value: e.target.value })
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="btn danger"
+                          disabled={ruleEditor.conditions.length === 1}
+                          title={
+                            ruleEditor.conditions.length === 1
+                              ? "A rule needs at least one condition"
+                              : undefined
+                          }
+                          onClick={() =>
+                            setRuleEditor({
+                              ...ruleEditor,
+                              conditions: ruleEditor.conditions.filter(
+                                (_, k) => k !== i,
+                              ),
+                            })
+                          }
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={ruleEditor.conditions.length >= 10}
+                      title={
+                        ruleEditor.conditions.length >= 10
+                          ? "A rule can have at most 10 conditions"
+                          : undefined
+                      }
+                      onClick={() =>
+                        setRuleEditor({
+                          ...ruleEditor,
+                          conditions: [
+                            ...ruleEditor.conditions,
+                            { field: "service", op: "equals", value: "" },
+                          ],
+                        })
+                      }
+                    >
+                      ＋ Add condition
+                    </button>
+                  </div>
+                  <div className="field full replay-box">
+                    <div className="replay-head">
+                      <strong>Try it on recent relays first</strong>
+                      <div className="sample-actions">
+                        <label className="rows-per-page">
+                          Look back{" "}
+                          <select
+                            className="control"
+                            aria-label="Replay period"
+                            value={replayDays}
+                            onChange={(e) =>
+                              setReplayDays(Number(e.target.value))
+                            }
+                          >
+                            {[1, 3, 7, 14, 30].map((d) => (
+                              <option key={d} value={d}>
+                                {d} day{d > 1 ? "s" : ""}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={
+                            routingBusy ||
+                            ruleEditor.conditions.some((c) => !c.value.trim())
+                          }
+                          title={
+                            ruleEditor.conditions.some((c) => !c.value.trim())
+                              ? "Fill in every condition first"
+                              : undefined
+                          }
+                          onClick={runReplay}
+                        >
+                          {routingBusy ? "Running…" : "Replay"}
+                        </button>
+                      </div>
+                    </div>
+                    {replay && (
+                      <div className="replay-result">
+                        <p>
+                          <strong>{replay.matched}</strong> of the{" "}
+                          {replay.unrouted_scanned} relays without a route in
+                          the last {replay.days} day{replay.days > 1 ? "s" : ""}{" "}
+                          would have matched ({replay.relays_in_window} relays
+                          in total). At its busiest, {replay.peak_per_hour}{" "}
+                          matched within a single hour.
+                        </p>
+                        {replay.peak_per_hour >= ruleEditor.hourly_limit && (
+                          <p className="perm-warning">
+                            That peak reaches the circuit breaker limit of{" "}
+                            {ruleEditor.hourly_limit}, so the rule would have
+                            switched itself off.{" "}
+                            <button
+                              type="button"
+                              className="linklike"
+                              onClick={() =>
+                                setRuleEditor({
+                                  ...ruleEditor,
+                                  hourly_limit: replay.suggested_hourly_limit,
+                                })
+                              }
+                            >
+                              Use {replay.suggested_hourly_limit}
+                            </button>
+                          </p>
+                        )}
+                        {replay.matched > 0 && (
+                          <>
+                            <p>
+                              By severity:{" "}
+                              {Object.entries(replay.by_severity)
+                                .map(([k, v]) => `${v} ${k}`)
+                                .join(" · ")}
+                              . Handled by:{" "}
+                              {replay.top_assignees
+                                .map((a) => `${a.handle} (${a.relays})`)
+                                .join(", ") || "nobody yet"}
+                              . Check that these are the people on the route you
+                              chose.
+                            </p>
+                            <ul className="intel-members">
+                              {replay.samples.map((x) => (
+                                <li key={x.id}>
+                                  <button
+                                    type="button"
+                                    className="linklike"
+                                    onClick={() => viewRelay(x.id)}
+                                  >
+                                    {x.incident_number}
+                                  </button>
+                                  <span>{x.title}</span>
+                                  <small>
+                                    {x.severity} · {x.service || "no service"}
+                                  </small>
+                                </li>
+                              ))}
+                            </ul>
+                          </>
+                        )}
+                        <small className="field-help">{replay.note}</small>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className="modalactions">
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      setRuleEditor(null);
+                      setReplay(null);
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  <button className="btn primary" disabled={routingBusy}>
+                    Save rule
+                  </button>
+                </div>
+              </form>
+            </section>
+          </div>
+        )}
+        {whyRelay && (
+          <div
+            className="veil"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setWhyRelay(null);
+            }}
+          >
+            <section className="modal rules-modal">
+              <div className="heading">
+                <div>
+                  <h3>Why {whyRelay.incident_number} has this route</h3>
+                  <p>
+                    {relayRouting ? (
+                      relayRouting.route_id ? (
+                        <>
+                          Current route:{" "}
+                          <strong>
+                            {relayRouting.route_name || "a relay route"}
+                          </strong>
+                        </>
+                      ) : (
+                        "This relay has no route, so nobody is paged automatically."
+                      )
+                    ) : (
+                      "Loading…"
+                    )}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setWhyRelay(null)}
+                >
+                  Close
+                </button>
+              </div>
+              {relayRouting && (
+                <>
+                  {relayRouting.decisions.length ? (
+                    <ol className="rule-list">
+                      {relayRouting.decisions.map((d) => (
+                        <li key={d.id}>
+                          <div className="rule-main">
+                            <strong>
+                              {OUTCOME_LABEL[d.outcome] || d.outcome}:{" "}
+                              {d.from_route || "no route"} →{" "}
+                              {d.to_route || "no route"}
+                            </strong>
+                            <small>
+                              {fmtWhen(d.created_at)} ·{" "}
+                              {d.kind === "rule"
+                                ? `rule "${d.rule_name || "deleted rule"}"`
+                                : d.actor}
+                            </small>
+                            <small>{d.reason || "No reason recorded."}</small>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : (
+                    <div className="empty">
+                      Nobody and no rule has changed this relay's route. It has
+                      the route it arrived with.
+                    </div>
+                  )}
+                  {can("relays.reroute") &&
+                    relayRouting.status !== "resolved" && (
+                      <>
+                        <form className="form" onSubmit={submitReroute}>
+                          <label className="field">
+                            Change the route to
+                            <select
+                              required
+                              value={rerouteChoice}
+                              onChange={(e) => setRerouteChoice(e.target.value)}
+                            >
+                              <option value="" disabled>
+                                Choose a relay route
+                              </option>
+                              {policies
+                                .filter((p) => p.id !== relayRouting.route_id)
+                                .map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.name}
+                                  </option>
+                                ))}
+                            </select>
+                          </label>
+                          <label className="field">
+                            Reason (optional)
+                            <input
+                              maxLength={500}
+                              value={rerouteReason}
+                              onChange={(e) => setRerouteReason(e.target.value)}
+                            />
+                          </label>
+                          <div className="modalactions">
+                            <button
+                              type="button"
+                              className="btn"
+                              disabled={routingBusy || !relayRouting.can_revert}
+                              title={
+                                !relayRouting.can_revert
+                                  ? "There is no routing change to undo"
+                                  : "Go back to the route this relay had before the last change"
+                              }
+                              onClick={revertRoute}
+                            >
+                              Revert last change
+                            </button>
+                            <button
+                              className="btn primary"
+                              disabled={routingBusy || !rerouteChoice}
+                              title={
+                                !rerouteChoice
+                                  ? "Choose a route first"
+                                  : undefined
+                              }
+                            >
+                              Change route
+                            </button>
+                          </div>
+                        </form>
+                      </>
+                    )}
+                </>
               )}
             </section>
           </div>

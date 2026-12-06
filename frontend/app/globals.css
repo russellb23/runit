@@ -2531,3 +2531,75 @@ td.perm-cell input {
 td.perm-cell input:disabled {
   cursor: not-allowed;
 }
+
+/* --- Routing rules --- */
+.notice-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+}
+.notice-list h3 {
+  margin: 0;
+  font:
+    600 14px "Space Grotesk",
+    sans-serif;
+}
+.owner-notice {
+  border: 1px solid #6b5530;
+  background: #1a1610;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.owner-notice.routing_first_fire {
+  border-color: #2f6b4f;
+  background: #101a15;
+}
+.owner-notice small {
+  display: block;
+  font-size: 10px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.owner-notice p {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--text);
+}
+.rule-card.off {
+  opacity: 0.6;
+}
+.rule-card.active {
+  border-color: #2f6b4f;
+}
+.rule-card.dry_run {
+  border-style: dashed;
+}
+.rule-card .rule-actions {
+  align-items: center;
+}
+.routing-list {
+  margin: 14px 0 22px;
+}
+.cell-sub {
+  display: block;
+  font-size: 10px;
+  color: var(--muted);
+}
+.replay-box {
+  border: 1px dashed #4c8dff;
+  border-radius: 10px;
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+}
+.replay-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.replay-result p {
+  margin: 4px 0;
+  font-size: 12px;
+}
