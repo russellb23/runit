@@ -476,6 +476,7 @@ async fn login(
     {
         return Err(ApiError::Unauthorized);
     }
+
     let account = sqlx
         ::query_as::<_, LoginRecord>(
             r#"SELECT u.id,u.tenant_id,u.password_hash,u.role,u.active,u.is_product_owner,u.failed_login_attempts,u.locked_until,t.name AS tenant_name,t.slug AS tenant_slug
@@ -485,9 +486,13 @@ async fn login(
         .bind(input.email.trim())
         .fetch_optional(&state.db).await?
         .ok_or(ApiError::Unauthorized)?;
+
     if !account.active || account.locked_until.is_some_and(|until| until > Utc::now()) {
+        // Debugging
+        println!("Account is not active or a/c is locked");
         return Err(ApiError::Unauthorized);
     }
+
     if !verify_password(input.password.clone(), account.password_hash.clone()).await {
         sqlx
             ::query(
