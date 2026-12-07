@@ -35,8 +35,8 @@ possible to complete a relay.
 - [x] Role-based configuration options (functional-api:frontend-UI).
 - [x] Automated relay creation based on incident type, characteristics (NLP) 
     over-riding default/created relay routes under anomalous situations.
-- [ ] Reset API keys feature
-- [ ] Update escalation policy feature
+- [ ] Use API keys to authenticate tenant-wise requests
+- [ ] Enable Update function under escalation policy
 - [ ] Default relay routes should have edit and copy function so new routes can
     be created using the default routes.
 - [ ] Default routes should only be created for Groups/Teams and not for each
@@ -68,4 +68,18 @@ possible to complete a relay.
 - [ ] Implement semantic similarity of titles of relays(incidents) using candle 
     or rust-bert
 - [ ] Integrate with a monitoring tool (develop a monitoring  tool)
-- [ ] Adjustable thresholds for incident similarities(sentence similarity)
+- [ ] Adjustable thresholds for incident similarities using UI elements
+    (sentence similarity)
+- [ ] Postmortem of relays(incidents): Root Cause Analysis of incidents
+- [ ] Roles/Permissions and AlertAPIs' should be in the database and not as 
+    catalog as json
+- [ ] A relay with no route that fires again isn't re-evaluated. Only brand-new 
+    relays are. Fix this by re-evaluating the relays.
+- [ ] Enable query logging for all the queries used.
+- [x] Inspect login function under the "main.rs" and examine the "tenant_users" 
+    table and assert there is mismatch in columns being referred in both
+- [ ] Restructure Login-functions from "main.rs" to a separate module for ease 
+    of maintenance.
+- [ ] Explain relay-intelligence, grouping and anamoly
+- [ ] Users of a tenant should be able to login once their role is defined
+    during user-creation.
