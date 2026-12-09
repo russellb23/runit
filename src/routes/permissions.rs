@@ -1,6 +1,9 @@
-use axum::{ routing::{ get, post }, Router };
+use axum::{
+    routing::{get, post},
+    Router,
+};
 
-use crate::{ permissions as w, AppState };
+use crate::{permissions as w, AppState};
 
 /// The permission matrix (owner edits it) and the caller's own effective permissions.
 pub(super) fn router() -> Router<AppState> {

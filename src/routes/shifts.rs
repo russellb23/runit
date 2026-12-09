@@ -1,6 +1,9 @@
-use axum::{ routing::{ delete, get, post, put }, Router };
+use axum::{
+    routing::{delete, get, post, put},
+    Router,
+};
 
-use crate::{ shift_planning as w, AppState };
+use crate::{shift_planning as w, AppState};
 
 /// Shift plans, shifts, who is on call, and time off.
 pub(super) fn router() -> Router<AppState> {

@@ -1,6 +1,9 @@
-use axum::{ routing::{ get, post, put }, Router };
+use axum::{
+    routing::{get, post, put},
+    Router,
+};
 
-use crate::{ relay_intelligence as w, AppState };
+use crate::{relay_intelligence as w, AppState};
 
 /// Duplicates and merging, grouping, group rules, and anomaly detection.
 pub(super) fn router() -> Router<AppState> {

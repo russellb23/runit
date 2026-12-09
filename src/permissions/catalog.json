@@ -31,7 +31,8 @@
     "GET /v1/incidents",
     "GET /v1/incidents/:id",
     "GET /v1/incidents/:id/events",
-    "GET /v1/incidents/:id/routing"
+    "GET /v1/incidents/:id/routing",
+    "GET /v1/incidents/:id/storm"
    ],
    "ui": [
     "nav:Relay desk",
@@ -403,7 +404,7 @@
    "id": "routing.view",
    "group": "Routing",
    "label": "See routing rules",
-   "description": "Read routing rules, their decision log, and notices to owners.",
+   "description": "Read routing rules and storm rules, the decision log, storms, and notices to owners.",
    "default_roles": [
     "owner",
     "admin"
@@ -418,7 +419,9 @@
    "api": [
     "GET /v1/routing-rules",
     "GET /v1/routing-decisions",
-    "GET /v1/system-notices"
+    "GET /v1/system-notices",
+    "GET /v1/storm-rules",
+    "GET /v1/storms"
    ],
    "ui": [
     "nav:Routing rules"
@@ -428,7 +431,7 @@
    "id": "routing.manage",
    "group": "Routing",
    "label": "Manage routing rules",
-   "description": "Create, change, replay, reorder, and delete rules that give new relays a route, and switch them between off, dry run, and active.",
+   "description": "Create, change, replay, reorder, and delete routing rules and storm rules, and switch them between off, dry run, and active.",
    "default_roles": [
     "owner",
     "admin"
@@ -448,7 +451,11 @@
     "POST /v1/routing-rules/reorder",
     "POST /v1/routing-rules/replay",
     "PUT /v1/routing-rules/:id",
-    "DELETE /v1/routing-rules/:id"
+    "DELETE /v1/routing-rules/:id",
+    "POST /v1/storm-rules",
+    "POST /v1/storm-rules/replay",
+    "PUT /v1/storm-rules/:id",
+    "DELETE /v1/storm-rules/:id"
    ],
    "ui": [
     "Routing rule editor",

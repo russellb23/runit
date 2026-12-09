@@ -12,7 +12,7 @@
 //! tests come from `tools/shift_planner_reference.py`, and a property test checks the beam search against an
 //! exhaustive search on small random instances.
 
-use chrono::{ DateTime, Utc };
+use chrono::{DateTime, Utc};
 use std::collections::HashMap;
 
 /// One shift: minutes since the epoch (any consistent origin works).
@@ -50,7 +50,7 @@ fn bunch(previous_end: Option<i64>, start: i64, minutes: i64, members: usize) ->
         None => 0,
         Some(p) => {
             let gap = (start - p).max(0);
-            let soft = ((members as i64) - 1) * minutes;
+            let soft = (members as i64 - 1) * minutes;
             if gap < soft {
                 (soft - gap) * (soft - gap)
             } else {
@@ -62,12 +62,7 @@ fn bunch(previous_end: Option<i64>, start: i64, minutes: i64, members: usize) ->
 
 /// Default method: round robin starting at member `offset`, skipping members who are away.
 /// A slot nobody can take stays `None`.
-pub fn rotation_plan(
-    slots: &[Slot],
-    member_count: usize,
-    offset: usize,
-    away: &[Vec<(i64, i64)>]
-) -> Vec<Option<usize>> {
+pub fn rotation_plan(slots: &[Slot], member_count: usize, offset: usize, away: &[Vec<(i64, i64)>]) -> Vec<Option<usize>> {
     let mut out = vec![None; slots.len()];
     if member_count == 0 {
         return out;
@@ -97,14 +92,7 @@ struct State {
 
 /// Balanced method: beam search of the given `width`. `initial_load` is each member's recent workload in
 /// minutes, `last_end` the end of their latest shift before the plan starts, `away` their time off.
-pub fn balanced_plan(
-    slots: &[Slot],
-    initial_load: &[i64],
-    last_end: &[Option<i64>],
-    away: &[Vec<(i64, i64)>],
-    min_rest: i64,
-    width: usize
-) -> Vec<Option<usize>> {
+pub fn balanced_plan(slots: &[Slot], initial_load: &[i64], last_end: &[Option<i64>], away: &[Vec<(i64, i64)>], min_rest: i64, width: usize) -> Vec<Option<usize>> {
     let n = initial_load.len();
     let mut states = vec![State {
         score: (0, 0, 0),
@@ -118,50 +106,30 @@ pub fn balanced_plan(
         let minutes = slot.end - slot.start;
         let mut next: HashMap<(Vec<i64>, Vec<Option<i64>>), State> = HashMap::new();
         for state in &states {
-            let candidates: Vec<usize> = (0..n)
-                .filter(|&m| available(&away[m], slot.start, slot.end))
-                .collect();
+            let candidates: Vec<usize> = (0..n).filter(|&m| available(&away[m], slot.start, slot.end)).collect();
             let mut offers: Vec<State> = Vec::new();
             if candidates.is_empty() {
                 let mut assign = state.assign.clone();
                 assign.push(-1);
-                offers.push(State {
-                    score: state.score,
-                    assign,
-                    load: state.load.clone(),
-                    previous_end: state.previous_end.clone(),
-                    violations: state.violations,
-                    bunching: state.bunching,
-                });
+                offers.push(State { score: state.score, assign, load: state.load.clone(), previous_end: state.previous_end.clone(), violations: state.violations, bunching: state.bunching });
             }
             for &m in &candidates {
                 let mut load = state.load.clone();
                 load[m] += minutes;
                 let mut previous_end = state.previous_end.clone();
-                let violations =
-                    state.violations +
-                    usize::from(!rest_ok(state.previous_end[m], slot.start, min_rest));
-                let bunching =
-                    state.bunching + bunch(state.previous_end[m], slot.start, minutes, n);
+                let violations = state.violations + usize::from(!rest_ok(state.previous_end[m], slot.start, min_rest));
+                let bunching = state.bunching + bunch(state.previous_end[m], slot.start, minutes, n);
                 previous_end[m] = Some(slot.end);
                 let mut assign = state.assign.clone();
                 assign.push(m as i32);
-                let score = (
-                    violations,
-                    load
-                        .iter()
-                        .map(|x| x * x)
-                        .sum::<i64>(),
-                    bunching,
-                );
+                let score = (violations, load.iter().map(|x| x * x).sum::<i64>(), bunching);
                 offers.push(State { score, assign, load, previous_end, violations, bunching });
             }
             for offer in offers {
                 let key = (offer.load.clone(), offer.previous_end.clone());
                 let better = match next.get(&key) {
                     None => true,
-                    Some(existing) =>
-                        (offer.score, &offer.assign) < (existing.score, &existing.assign),
+                    Some(existing) => (offer.score, &offer.assign) < (existing.score, &existing.assign),
                 };
                 if better {
                     next.insert(key, offer);
@@ -172,37 +140,21 @@ pub fn balanced_plan(
         states.sort_by(|a, b| (a.score, &a.assign).cmp(&(b.score, &b.assign)));
         states.truncate(width.max(1));
     }
-    states
-        .into_iter()
-        .next()
-        .map(|s|
-            s.assign
-                .into_iter()
-                .map(|x| usize::try_from(x).ok())
-                .collect()
-        )
-        .unwrap_or_default()
+    states.into_iter().next().map(|s| s.assign.into_iter().map(|x| usize::try_from(x).ok()).collect()).unwrap_or_default()
 }
 
 /// For each slot, whether the member assigned to it starts sooner than `min_rest` after their previous shift.
-pub fn short_rest_flags(
-    slots: &[Slot],
-    assign: &[Option<usize>],
-    last_end: &[Option<i64>],
-    min_rest: i64
-) -> Vec<bool> {
+pub fn short_rest_flags(slots: &[Slot], assign: &[Option<usize>], last_end: &[Option<i64>], min_rest: i64) -> Vec<bool> {
     let mut last = last_end.to_vec();
     slots
         .iter()
         .zip(assign)
-        .map(|(slot, member)| {
-            match member {
-                None => false,
-                Some(m) => {
-                    let short = !rest_ok(last[*m], slot.start, min_rest);
-                    last[*m] = Some(slot.end);
-                    short
-                }
+        .map(|(slot, member)| match member {
+            None => false,
+            Some(m) => {
+                let short = !rest_ok(last[*m], slot.start, min_rest);
+                last[*m] = Some(slot.end);
+                short
             }
         })
         .collect()
@@ -211,11 +163,7 @@ pub fn short_rest_flags(
 // ------------------------------------------------------------------ the existing rotation
 
 /// The rotation slot containing `at` and when it ends. `None` before the rotation starts.
-pub fn rotation_position(
-    starts_at: DateTime<Utc>,
-    interval_minutes: i32,
-    at: DateTime<Utc>
-) -> Option<(i64, DateTime<Utc>)> {
+pub fn rotation_position(starts_at: DateTime<Utc>, interval_minutes: i32, at: DateTime<Utc>) -> Option<(i64, DateTime<Utc>)> {
     let elapsed = (at - starts_at).num_seconds();
     let interval = i64::from(interval_minutes) * 60;
     if elapsed < 0 || interval <= 0 {
@@ -226,18 +174,11 @@ pub fn rotation_position(
 }
 
 /// Index into the schedule's member list of whoever the rotation puts on call at `at`.
-pub fn rotation_index(
-    member_count: usize,
-    starts_at: DateTime<Utc>,
-    interval_minutes: i32,
-    at: DateTime<Utc>
-) -> Option<usize> {
+pub fn rotation_index(member_count: usize, starts_at: DateTime<Utc>, interval_minutes: i32, at: DateTime<Utc>) -> Option<usize> {
     if member_count == 0 {
         return None;
     }
-    rotation_position(starts_at, interval_minutes, at).map(
-        |(slot, _)| (slot as usize) % member_count
-    )
+    rotation_position(starts_at, interval_minutes, at).map(|(slot, _)| slot as usize % member_count)
 }
 
 #[cfg(test)]
@@ -254,45 +195,23 @@ mod tests {
         vec![Vec::new(); n]
     }
     fn some(v: &[usize]) -> Vec<Option<usize>> {
-        v.iter()
-            .map(|&x| Some(x))
-            .collect()
+        v.iter().map(|&x| Some(x)).collect()
     }
-    fn balanced(
-        s: &[Slot],
-        init: &[i64],
-        last: &[Option<i64>],
-        away: &[Vec<(i64, i64)>],
-        min_rest: i64
-    ) -> Vec<Option<usize>> {
+    fn balanced(s: &[Slot], init: &[i64], last: &[Option<i64>], away: &[Vec<(i64, i64)>], min_rest: i64) -> Vec<Option<usize>> {
         balanced_plan(s, init, last, away, min_rest, 64)
     }
 
     #[test]
     fn make_slots_covers_the_period_and_shortens_the_last_one() {
-        assert_eq!(
-            make_slots(0, 5000, L),
-            vec![
-                Slot { start: 0, end: 1440 },
-                Slot { start: 1440, end: 2880 },
-                Slot { start: 2880, end: 4320 },
-                Slot { start: 4320, end: 5000 }
-            ]
-        );
+        assert_eq!(make_slots(0, 5000, L), vec![Slot { start: 0, end: 1440 }, Slot { start: 1440, end: 2880 }, Slot { start: 2880, end: 4320 }, Slot { start: 4320, end: 5000 }]);
         assert!(make_slots(0, 100, 0).is_empty());
         assert!(make_slots(100, 100, 60).is_empty());
     }
 
     #[test]
     fn equal_loads_give_an_evenly_spaced_rota() {
-        assert_eq!(
-            balanced(&slots(6), &[0, 0, 0], &[None; 3], &nobody_away(3), L),
-            some(&[0, 1, 2, 0, 1, 2])
-        );
-        assert_eq!(
-            balanced(&slots(9), &[0; 4], &[None; 4], &nobody_away(4), L),
-            some(&[0, 1, 2, 3, 0, 1, 2, 3, 0])
-        );
+        assert_eq!(balanced(&slots(6), &[0, 0, 0], &[None; 3], &nobody_away(3), L), some(&[0, 1, 2, 0, 1, 2]));
+        assert_eq!(balanced(&slots(9), &[0; 4], &[None; 4], &nobody_away(4), L), some(&[0, 1, 2, 3, 0, 1, 2, 3, 0]));
     }
 
     #[test]
@@ -314,10 +233,7 @@ mod tests {
     #[test]
     fn a_slot_nobody_can_take_is_left_empty() {
         let away = vec![vec![(2880, 4320)]; 3];
-        assert_eq!(
-            balanced(&slots(6), &[0; 3], &[None; 3], &away, L),
-            vec![Some(0), Some(1), None, Some(0), Some(1), Some(2)]
-        );
+        assert_eq!(balanced(&slots(6), &[0; 3], &[None; 3], &away, L), vec![Some(0), Some(1), None, Some(0), Some(1), Some(2)]);
     }
 
     #[test]
@@ -325,10 +241,7 @@ mod tests {
         let s = slots(4);
         let plan = balanced(&s, &[0, 0], &[None, None], &nobody_away(2), 2 * L);
         assert_eq!(plan, some(&[0, 1, 1, 0]));
-        assert_eq!(
-            short_rest_flags(&s, &plan, &[None, None], 2 * L),
-            vec![false, false, true, false]
-        );
+        assert_eq!(short_rest_flags(&s, &plan, &[None, None], 2 * L), vec![false, false, true, false]);
     }
 
     #[test]
@@ -336,11 +249,7 @@ mod tests {
         let s = slots(6);
         let plan = balanced(&s, &[0; 3], &[Some(-60), None, None], &nobody_away(3), L);
         assert_eq!(plan, some(&[1, 2, 0, 1, 2, 0]));
-        assert!(
-            short_rest_flags(&s, &plan, &[Some(-60), None, None], L)
-                .iter()
-                .all(|f| !f)
-        );
+        assert!(short_rest_flags(&s, &plan, &[Some(-60), None, None], L).iter().all(|f| !f));
     }
 
     #[test]
@@ -351,20 +260,12 @@ mod tests {
         let s = slots(5);
         let plan = balanced(&s, &[1440, 0, 0], &[None; 3], &away, L);
         assert_eq!(plan, some(&[1, 0, 2, 1, 2]));
-        assert!(
-            short_rest_flags(&s, &plan, &[None; 3], L)
-                .iter()
-                .all(|f| !f)
-        );
+        assert!(short_rest_flags(&s, &plan, &[None; 3], L).iter().all(|f| !f));
     }
 
     #[test]
     fn a_truncated_last_shift_is_handled() {
-        let s = vec![
-            Slot { start: 0, end: 720 },
-            Slot { start: 720, end: 1440 },
-            Slot { start: 1440, end: 1800 }
-        ];
+        let s = vec![Slot { start: 0, end: 720 }, Slot { start: 720, end: 1440 }, Slot { start: 1440, end: 1800 }];
         assert_eq!(balanced(&s, &[0, 0], &[None, None], &nobody_away(2), 0), some(&[0, 1, 0]));
     }
 
@@ -409,13 +310,7 @@ mod tests {
         }
     }
 
-    fn plan_score(
-        s: &[Slot],
-        assign: &[Option<usize>],
-        init: &[i64],
-        last_end: &[Option<i64>],
-        min_rest: i64
-    ) -> (usize, i64, i64) {
+    fn plan_score(s: &[Slot], assign: &[Option<usize>], init: &[i64], last_end: &[Option<i64>], min_rest: i64) -> (usize, i64, i64) {
         let n = init.len();
         let mut load = init.to_vec();
         let mut last = last_end.to_vec();
@@ -428,33 +323,11 @@ mod tests {
                 last[m] = Some(slot.end);
             }
         }
-        (
-            violations,
-            load
-                .iter()
-                .map(|x| x * x)
-                .sum(),
-            bunching,
-        )
+        (violations, load.iter().map(|x| x * x).sum(), bunching)
     }
 
-    fn best_by_exhaustion(
-        s: &[Slot],
-        init: &[i64],
-        last_end: &[Option<i64>],
-        away: &[Vec<(i64, i64)>],
-        min_rest: i64
-    ) -> (usize, i64, i64) {
-        fn walk(
-            i: usize,
-            s: &[Slot],
-            current: &mut Vec<Option<usize>>,
-            init: &[i64],
-            last_end: &[Option<i64>],
-            away: &[Vec<(i64, i64)>],
-            min_rest: i64,
-            best: &mut Option<(usize, i64, i64)>
-        ) {
+    fn best_by_exhaustion(s: &[Slot], init: &[i64], last_end: &[Option<i64>], away: &[Vec<(i64, i64)>], min_rest: i64) -> (usize, i64, i64) {
+        fn walk(i: usize, s: &[Slot], current: &mut Vec<Option<usize>>, init: &[i64], last_end: &[Option<i64>], away: &[Vec<(i64, i64)>], min_rest: i64, best: &mut Option<(usize, i64, i64)>) {
             if i == s.len() {
                 let score = plan_score(s, current, init, last_end, min_rest);
                 if best.is_none_or(|b| score < b) {
@@ -463,15 +336,8 @@ mod tests {
                 return;
             }
             let options: Vec<Option<usize>> = {
-                let found: Vec<Option<usize>> = (0..init.len())
-                    .filter(|&m| available(&away[m], s[i].start, s[i].end))
-                    .map(Some)
-                    .collect();
-                if found.is_empty() {
-                    vec![None]
-                } else {
-                    found
-                }
+                let found: Vec<Option<usize>> = (0..init.len()).filter(|&m| available(&away[m], s[i].start, s[i].end)).map(Some).collect();
+                if found.is_empty() { vec![None] } else { found }
             };
             for option in options {
                 current.push(option);
@@ -488,16 +354,12 @@ mod tests {
     fn beam_search_is_optimal_on_small_random_instances() {
         let mut rng = Lcg(11);
         for case in 0..200 {
-            let members = 2 + (rng.below(3) as usize);
-            let count = 3 + (rng.below(4) as i64);
+            let members = 2 + rng.below(3) as usize;
+            let count = 3 + rng.below(4) as i64;
             let length = rng.pick(&[480i64, 720, 1440]);
             let s = make_slots(0, count * length, length);
-            let init: Vec<i64> = (0..members)
-                .map(|_| rng.pick(&[0i64, 0, 720, 1440, 2880, 4320]))
-                .collect();
-            let last_end: Vec<Option<i64>> = (0..members)
-                .map(|_| rng.pick(&[None, None, Some(-length), Some(-2 * length), Some(0)]))
-                .collect();
+            let init: Vec<i64> = (0..members).map(|_| rng.pick(&[0i64, 0, 720, 1440, 2880, 4320])).collect();
+            let last_end: Vec<Option<i64>> = (0..members).map(|_| rng.pick(&[None, None, Some(-length), Some(-2 * length), Some(0)])).collect();
             let away: Vec<Vec<(i64, i64)>> = (0..members)
                 .map(|_| {
                     if rng.below(2) == 0 {
@@ -517,10 +379,7 @@ mod tests {
             );
             for (slot, member) in s.iter().zip(&plan) {
                 if let Some(m) = member {
-                    assert!(
-                        available(&away[*m], slot.start, slot.end),
-                        "case {case}: assigned someone who is away"
-                    );
+                    assert!(available(&away[*m], slot.start, slot.end), "case {case}: assigned someone who is away");
                 }
             }
         }

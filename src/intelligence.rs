@@ -14,61 +14,25 @@
 //! algorithm.
 
 use serde_json::Value;
-use std::collections::{ HashMap, HashSet };
+use std::collections::{HashMap, HashSet};
 
 const STOP: [&str; 27] = [
-    "the",
-    "a",
-    "an",
-    "is",
-    "are",
-    "was",
-    "were",
-    "on",
-    "in",
-    "at",
-    "of",
-    "for",
-    "to",
-    "and",
-    "or",
-    "with",
-    "from",
-    "by",
-    "has",
-    "have",
-    "been",
-    "be",
-    "this",
-    "that",
-    "it",
-    "as",
-    "than",
+    "the", "a", "an", "is", "are", "was", "were", "on", "in", "at", "of", "for", "to", "and", "or", "with", "from", "by", "has", "have", "been", "be", "this", "that", "it",
+    "as", "than",
 ];
 
 fn is_hex_id(token: &str) -> bool {
-    token.len() >= 8 &&
-        token.chars().all(|c| c.is_ascii_hexdigit()) &&
-        token.chars().any(|c| c.is_ascii_digit())
+    token.len() >= 8 && token.chars().all(|c| c.is_ascii_hexdigit()) && token.chars().any(|c| c.is_ascii_digit())
 }
 
 fn raw_tokens(text: &str) -> Vec<String> {
-    text.to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|t| !t.is_empty())
-        .map(str::to_string)
-        .collect()
+    text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).map(str::to_string).collect()
 }
 
 /// Light suffix stripping so `expires`, `expiring`, and `expire` share one stem.
 fn stem(token: &str) -> String {
     let mut t = token.to_string();
-    for (suffix, min_len) in [
-        ("ing", 6usize),
-        ("ed", 5),
-        ("es", 5),
-        ("s", 4),
-    ] {
+    for (suffix, min_len) in [("ing", 6usize), ("ed", 5), ("es", 5), ("s", 4)] {
         if t.chars().count() >= min_len && t.ends_with(suffix) && !t.ends_with("ss") {
             t.truncate(t.len() - suffix.len());
             break;
@@ -87,10 +51,7 @@ pub fn pattern_tokens(text: &str) -> Vec<String> {
         if is_hex_id(&token) {
             continue;
         }
-        let letters: String = token
-            .chars()
-            .filter(|c| !c.is_ascii_digit())
-            .collect();
+        let letters: String = token.chars().filter(|c| !c.is_ascii_digit()).collect();
         if letters.chars().count() < 2 || STOP.contains(&letters.as_str()) {
             continue;
         }
@@ -145,15 +106,11 @@ pub fn tfidf(docs: &[Vec<String>]) -> Vec<Vector> {
             let mut vector: Vector = counts
                 .into_iter()
                 .map(|(term, count)| {
-                    let idf = ((n + 1.0) / ((doc_freq[term] as f64) + 1.0)).ln() + 1.0;
+                    let idf = ((n + 1.0) / (doc_freq[term] as f64 + 1.0)).ln() + 1.0;
                     (term.to_string(), (1.0 + (count as f64).ln()) * idf)
                 })
                 .collect();
-            let norm = vector
-                .values()
-                .map(|w| w * w)
-                .sum::<f64>()
-                .sqrt();
+            let norm = vector.values().map(|w| w * w).sum::<f64>().sqrt();
             if norm > 0.0 {
                 for weight in vector.values_mut() {
                     *weight /= norm;
@@ -168,10 +125,7 @@ pub fn tfidf(docs: &[Vec<String>]) -> Vec<Vector> {
 
 pub fn cosine(a: &Vector, b: &Vector) -> f64 {
     let (small, large) = if a.len() <= b.len() { (a, b) } else { (b, a) };
-    small
-        .iter()
-        .map(|(term, weight)| weight * large.get(term).copied().unwrap_or(0.0))
-        .sum()
+    small.iter().map(|(term, weight)| weight * large.get(term).copied().unwrap_or(0.0)).sum()
 }
 
 /// Single-linkage clusters: relays are joined when their similarity reaches `threshold`.
@@ -187,7 +141,7 @@ pub fn cluster(vectors: &[Vector], threshold: f64) -> Vec<Vec<usize>> {
         x
     }
     for i in 0..n {
-        for j in i + 1..n {
+        for j in (i + 1)..n {
             if cosine(&vectors[i], &vectors[j]) >= threshold {
                 let (ri, rj) = (find(&mut parent, i), find(&mut parent, j));
                 if ri != rj {
@@ -201,10 +155,7 @@ pub fn cluster(vectors: &[Vector], threshold: f64) -> Vec<Vec<usize>> {
         let root = find(&mut parent, i);
         groups.entry(root).or_default().push(i);
     }
-    let mut out: Vec<Vec<usize>> = groups
-        .into_values()
-        .filter(|g| g.len() > 1)
-        .collect();
+    let mut out: Vec<Vec<usize>> = groups.into_values().filter(|g| g.len() > 1).collect();
     out.sort_by(|a, b| b.len().cmp(&a.len()).then(a[0].cmp(&b[0])));
     out
 }
@@ -217,16 +168,9 @@ pub fn top_terms(vectors: &[Vector], members: &[usize], count: usize) -> Vec<Str
             *weights.entry(term.as_str()).or_insert(0.0) += weight;
         }
     }
-    let mut ranked: Vec<(i64, &str)> = weights
-        .into_iter()
-        .map(|(term, weight)| ((weight * 1e9).round() as i64, term))
-        .collect();
+    let mut ranked: Vec<(i64, &str)> = weights.into_iter().map(|(term, weight)| ((weight * 1e9).round() as i64, term)).collect();
     ranked.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
-    ranked
-        .into_iter()
-        .take(count)
-        .map(|(_, term)| term.to_string())
-        .collect()
+    ranked.into_iter().take(count).map(|(_, term)| term.to_string()).collect()
 }
 
 // ------------------------------------------------------------------ duplicates
@@ -239,48 +183,33 @@ pub struct DuplicateItem {
 }
 
 fn numeric_signature(title: &str) -> Vec<String> {
-    let mut numbers: Vec<String> = exact_tokens(title)
-        .into_iter()
-        .filter(|t| t.chars().any(|c| c.is_ascii_digit()))
-        .collect();
+    let mut numbers: Vec<String> = exact_tokens(title).into_iter().filter(|t| t.chars().any(|c| c.is_ascii_digit())).collect();
     numbers.sort();
     numbers
 }
 
 /// Jaccard similarity of the two titles' word sets (exact tokens).
 pub fn title_similarity(a: &str, b: &str) -> f64 {
-    let (sa, sb): (HashSet<String>, HashSet<String>) = (
-        exact_tokens(a).into_iter().collect(),
-        exact_tokens(b).into_iter().collect(),
-    );
+    let (sa, sb): (HashSet<String>, HashSet<String>) = (exact_tokens(a).into_iter().collect(), exact_tokens(b).into_iter().collect());
     if sa.is_empty() && sb.is_empty() {
         return 1.0;
     }
-    (sa.intersection(&sb).count() as f64) / (sa.union(&sb).count() as f64)
+    sa.intersection(&sb).count() as f64 / sa.union(&sb).count() as f64
 }
 
 /// Duplicates are conservative on purpose: same service, close in time, identical numbers
 /// (so `web-1` and `web-2` never match), and near-identical title words.
 /// An unknown service only matches another unknown service.
-pub fn is_duplicate(
-    a: &DuplicateItem,
-    b: &DuplicateItem,
-    threshold: f64,
-    window_minutes: i64
-) -> bool {
-    a.service == b.service &&
-        (a.minute - b.minute).abs() <= window_minutes &&
-        numeric_signature(&a.title) == numeric_signature(&b.title) &&
-        title_similarity(&a.title, &b.title) >= threshold
+pub fn is_duplicate(a: &DuplicateItem, b: &DuplicateItem, threshold: f64, window_minutes: i64) -> bool {
+    a.service == b.service
+        && (a.minute - b.minute).abs() <= window_minutes
+        && numeric_signature(&a.title) == numeric_signature(&b.title)
+        && title_similarity(&a.title, &b.title) >= threshold
 }
 
 /// Star clusters: every relay is compared only with the earliest relay of its cluster (the primary),
 /// so matches can never chain. Returns index lists, primary first.
-pub fn duplicate_clusters(
-    items: &[DuplicateItem],
-    threshold: f64,
-    window_minutes: i64
-) -> Vec<Vec<usize>> {
+pub fn duplicate_clusters(items: &[DuplicateItem], threshold: f64, window_minutes: i64) -> Vec<Vec<usize>> {
     let mut order: Vec<usize> = (0..items.len()).collect();
     order.sort_by_key(|&k| (items[k].minute, k));
     let mut used = vec![false; items.len()];
@@ -292,9 +221,7 @@ pub fn duplicate_clusters(
         let members: Vec<usize> = order[position + 1..]
             .iter()
             .copied()
-            .filter(
-                |&j| !used[j] && is_duplicate(&items[primary], &items[j], threshold, window_minutes)
-            )
+            .filter(|&j| !used[j] && is_duplicate(&items[primary], &items[j], threshold, window_minutes))
             .collect();
         if !members.is_empty() {
             used[primary] = true;
@@ -328,15 +255,7 @@ pub struct RelayView<'a> {
     pub labels: &'a Value,
 }
 
-pub const RULE_FIELDS: [&str; 7] = [
-    "source",
-    "service",
-    "severity",
-    "title",
-    "description",
-    "status",
-    "assignee",
-];
+pub const RULE_FIELDS: [&str; 7] = ["source", "service", "severity", "title", "description", "status", "assignee"];
 pub const RULE_OPS: [&str; 4] = ["equals", "not_equals", "contains", "starts_with"];
 
 pub fn is_valid_rule_field(field: &str) -> bool {
@@ -344,12 +263,7 @@ pub fn is_valid_rule_field(field: &str) -> bool {
         return true;
     }
     match field.strip_prefix("labels.") {
-        Some(key) =>
-            !key.is_empty() &&
-                key.len() <= 64 &&
-                key
-                    .bytes()
-                    .all(|b| (b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')),
+        Some(key) => !key.is_empty() && key.len() <= 64 && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.'),
         None => false,
     }
 }
@@ -363,13 +277,12 @@ fn field_value(relay: &RelayView, field: &str) -> String {
         "description" => relay.description.to_string(),
         "status" => relay.status.to_string(),
         "assignee" => relay.assignee.to_string(),
-        other =>
-            match other.strip_prefix("labels.").and_then(|key| relay.labels.get(key)) {
-                Some(Value::String(text)) => text.clone(),
-                Some(Value::Number(number)) => number.to_string(),
-                Some(Value::Bool(flag)) => flag.to_string(),
-                _ => String::new(),
-            }
+        other => match other.strip_prefix("labels.").and_then(|key| relay.labels.get(key)) {
+            Some(Value::String(text)) => text.clone(),
+            Some(Value::Number(number)) => number.to_string(),
+            Some(Value::Bool(flag)) => flag.to_string(),
+            _ => String::new(),
+        },
     }
 }
 
@@ -393,17 +306,8 @@ pub fn rule_matches(conditions: &[RuleCondition], relay: &RelayView) -> bool {
 
 /// Fills `{service}`, `{source}`, and `{severity}` in a group label.
 pub fn group_label(template: &str, relay: &RelayView) -> String {
-    let or_unknown = |value: &str| (
-        if value.is_empty() {
-            "unknown".to_string()
-        } else {
-            value.to_string()
-        }
-    );
-    template
-        .replace("{service}", &or_unknown(relay.service))
-        .replace("{source}", &or_unknown(relay.source))
-        .replace("{severity}", &or_unknown(relay.severity))
+    let or_unknown = |value: &str| if value.is_empty() { "unknown".to_string() } else { value.to_string() };
+    template.replace("{service}", &or_unknown(relay.service)).replace("{source}", &or_unknown(relay.source)).replace("{severity}", &or_unknown(relay.severity))
 }
 
 // ------------------------------------------------------------------ anomaly statistics
@@ -416,11 +320,7 @@ pub fn zscore(count: f64, baseline: &[f64]) -> (f64, f64) {
     }
     let n = baseline.len() as f64;
     let mean = baseline.iter().sum::<f64>() / n;
-    let variance =
-        baseline
-            .iter()
-            .map(|x| (x - mean).powi(2))
-            .sum::<f64>() / n;
+    let variance = baseline.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / n;
     ((count - mean) / variance.sqrt().max(1.0), mean)
 }
 
@@ -433,10 +333,7 @@ mod tests {
         (a - b).abs() < 1e-3
     }
     fn strings(words: &[&str]) -> Vec<String> {
-        words
-            .iter()
-            .map(|w| w.to_string())
-            .collect()
+        words.iter().map(|w| w.to_string()).collect()
     }
     fn item(title: &str, service: &str, minute: i64) -> DuplicateItem {
         DuplicateItem { title: title.into(), service: service.into(), minute }
@@ -444,35 +341,17 @@ mod tests {
 
     #[test]
     fn pattern_tokens_drop_numbers_ids_and_stop_words() {
-        assert_eq!(
-            pattern_tokens("High CPU usage on web-1: 91% for 10m"),
-            strings(&["high", "cpu", "usag", "web"])
-        );
-        assert_eq!(
-            pattern_tokens("Pods CrashLooping: payments-7c9f4b6d5-x2k8p restarting"),
-            strings(&["pod", "crashloop", "payment", "xkp", "restart"])
-        );
-        assert_eq!(
-            pattern_tokens("Certificate for api.example.com expires in 6 days"),
-            strings(&["certificat", "api", "exampl", "com", "expir", "day"])
-        );
+        assert_eq!(pattern_tokens("High CPU usage on web-1: 91% for 10m"), strings(&["high", "cpu", "usag", "web"]));
+        assert_eq!(pattern_tokens("Pods CrashLooping: payments-7c9f4b6d5-x2k8p restarting"), strings(&["pod", "crashloop", "payment", "xkp", "restart"]));
+        assert_eq!(pattern_tokens("Certificate for api.example.com expires in 6 days"), strings(&["certificat", "api", "exampl", "com", "expir", "day"]));
         assert_eq!(pattern_tokens("the status of this process"), strings(&["statu", "process"]));
     }
 
     #[test]
     fn exact_tokens_keep_numbers_and_single_letters() {
-        assert_eq!(
-            exact_tokens("High CPU usage on web-1: 91% for 10m"),
-            strings(&["high", "cpu", "usag", "web", "1", "91", "10m"])
-        );
-        assert_eq!(
-            exact_tokens("Cache node web-a down"),
-            strings(&["cach", "node", "web", "a", "down"])
-        );
-        assert_eq!(
-            exact_tokens("Request id 0a1b2c3d4e5f6071 failed"),
-            strings(&["request", "id", "fail"])
-        );
+        assert_eq!(exact_tokens("High CPU usage on web-1: 91% for 10m"), strings(&["high", "cpu", "usag", "web", "1", "91", "10m"]));
+        assert_eq!(exact_tokens("Cache node web-a down"), strings(&["cach", "node", "web", "a", "down"]));
+        assert_eq!(exact_tokens("Request id 0a1b2c3d4e5f6071 failed"), strings(&["request", "id", "fail"]));
     }
 
     #[test]
@@ -499,12 +378,7 @@ mod tests {
             "Certificate for api.example.com expires in 6 days",
             "TLS certificate expiring soon for shop.example.com",
         ];
-        tfidf(
-            &titles
-                .iter()
-                .map(|t| document_tokens(t, ""))
-                .collect::<Vec<_>>()
-        )
+        tfidf(&titles.iter().map(|t| document_tokens(t, "")).collect::<Vec<_>>())
     }
 
     #[test]
@@ -523,7 +397,7 @@ mod tests {
         let docs = vec![
             document_tokens("Queue depth high", "consumer lag on orders queue"),
             document_tokens("Queue depth critical", "consumer lag on payments queue"),
-            document_tokens("Nightly backup failed", "job exit code 1")
+            document_tokens("Nightly backup failed", "job exit code 1"),
         ];
         let v = tfidf(&docs);
         assert!(approx(cosine(&v[0], &v[1]), 0.581));
@@ -536,13 +410,7 @@ mod tests {
         assert_eq!(cluster(&v, 0.55), vec![vec![0, 1], vec![3, 4], vec![10, 11]]);
         assert_eq!(cluster(&v, 0.4), vec![vec![0, 1, 2], vec![3, 4], vec![10, 11]]);
         let terms: HashSet<String> = top_terms(&v, &[0, 1], 3).into_iter().collect();
-        assert_eq!(
-            terms,
-            ["high", "cpu", "usag"]
-                .iter()
-                .map(|s| s.to_string())
-                .collect()
-        );
+        assert_eq!(terms, ["high", "cpu", "usag"].iter().map(|s| s.to_string()).collect());
         assert_eq!(top_terms(&v, &[10, 11], 1), vec!["certificat".to_string()]);
     }
 
@@ -569,26 +437,20 @@ mod tests {
             item("Cache node web-a down", "edge", 0),
             item("Cache node web-b down", "edge", 1),
             item("Nightly backup job failed", "billing", 2),
-            item("Nightly backup job failed", "", 2)
+            item("Nightly backup job failed", "", 2),
         ];
         assert_eq!(duplicate_clusters(&items, 0.85, 60), vec![vec![0, 1], vec![4, 6], vec![7, 9]]);
     }
 
     #[test]
     fn duplicate_matches_do_not_chain_through_time() {
-        let items: Vec<DuplicateItem> = [0, 50, 100]
-            .iter()
-            .map(|&m| item("Queue depth high", "q", m))
-            .collect();
+        let items: Vec<DuplicateItem> = [0, 50, 100].iter().map(|&m| item("Queue depth high", "q", m)).collect();
         assert_eq!(duplicate_clusters(&items, 0.85, 60), vec![vec![0, 1]]);
     }
 
     #[test]
     fn title_similarity_and_signature() {
-        let (a, b) = (
-            "Disk 91% full on db-1 /var/lib/postgresql/data",
-            "Disk 91% full on db-2 /var/lib/postgresql/data",
-        );
+        let (a, b) = ("Disk 91% full on db-1 /var/lib/postgresql/data", "Disk 91% full on db-2 /var/lib/postgresql/data");
         assert!(approx(title_similarity(a, b), 0.8));
         assert_ne!(numeric_signature(a), numeric_signature(b));
         assert_eq!(numeric_signature(a), strings(&["1", "91"]));
@@ -596,34 +458,17 @@ mod tests {
     }
 
     fn relay<'a>(labels: &'a Value) -> RelayView<'a> {
-        RelayView {
-            source: "Prometheus",
-            service: "checkout",
-            severity: "critical",
-            title: "High CPU on web-1",
-            description: "",
-            status: "triggered",
-            assignee: "",
-            labels,
-        }
+        RelayView { source: "Prometheus", service: "checkout", severity: "critical", title: "High CPU on web-1", description: "", status: "triggered", assignee: "", labels }
     }
 
     #[test]
     fn rules_are_case_insensitive_and_all_conditions_must_hold() {
         let labels = json!({ "team": "Payments", "tier": 1 });
         let r = relay(&labels);
-        let c = |field: &str, op: &str, value: &str| RuleCondition {
-            field: field.into(),
-            op: op.into(),
-            value: value.into(),
-        };
+        let c = |field: &str, op: &str, value: &str| RuleCondition { field: field.into(), op: op.into(), value: value.into() };
         assert!(rule_matches(&[c("source", "equals", "prometheus")], &r));
-        assert!(
-            rule_matches(&[c("title", "contains", "cpu"), c("severity", "equals", "CRITICAL")], &r)
-        );
-        assert!(
-            !rule_matches(&[c("title", "contains", "cpu"), c("severity", "equals", "warning")], &r)
-        );
+        assert!(rule_matches(&[c("title", "contains", "cpu"), c("severity", "equals", "CRITICAL")], &r));
+        assert!(!rule_matches(&[c("title", "contains", "cpu"), c("severity", "equals", "warning")], &r));
         assert!(rule_matches(&[c("title", "starts_with", "high")], &r));
         assert!(rule_matches(&[c("service", "not_equals", "billing")], &r));
         assert!(rule_matches(&[c("labels.team", "equals", "payments")], &r));
@@ -641,22 +486,14 @@ mod tests {
         assert!(!is_valid_rule_field("password"));
         let labels = json!({});
         let r = relay(&labels);
-        assert_eq!(
-            group_label("{service} incidents ({severity})", &r),
-            "checkout incidents (critical)"
-        );
+        assert_eq!(group_label("{service} incidents ({severity})", &r), "checkout incidents (critical)");
         let empty = RelayView { service: "", ..relay(&labels) };
         assert_eq!(group_label("{service}", &empty), "unknown");
     }
 
     #[test]
     fn zscore_matches_the_reference() {
-        let baseline: Vec<f64> = [2.0, 3.0, 1.0, 2.0, 4.0, 2.0, 3.0, 2.0]
-            .iter()
-            .cycle()
-            .take(168)
-            .copied()
-            .collect();
+        let baseline: Vec<f64> = [2.0, 3.0, 1.0, 2.0, 4.0, 2.0, 3.0, 2.0].iter().cycle().take(168).copied().collect();
         let (z, mean) = zscore(20.0, &baseline);
         assert!(approx(z, 17.625) && approx(mean, 2.375));
         let (z, mean) = zscore(5.0, &[0.0; 168]);

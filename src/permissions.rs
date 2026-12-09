@@ -11,20 +11,24 @@
 //! granted to anyone beyond their defaults.
 
 use axum::{
-    extract::{ MatchedPath, Request, State },
-    http::{ HeaderMap, HeaderValue, Method, StatusCode },
+    extract::{MatchedPath, Request, State},
+    http::{HeaderMap, HeaderValue, Method, StatusCode},
     middleware::Next,
     response::Response,
     Json,
 };
-use serde::{ Deserialize, Serialize };
-use serde_json::{ json, Value };
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use sqlx::PgPool;
-use std::{ collections::HashMap, sync::{ Arc, Mutex, OnceLock }, time::{ Duration, Instant } };
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, OnceLock},
+    time::{Duration, Instant},
+};
 use uuid::Uuid;
 
 use crate::relay_workflow::acting;
-use crate::{ authorized, current_role, require_role, ApiError, AppState };
+use crate::{authorized, current_role, require_role, ApiError, AppState};
 
 /// Set by the middleware (never trusted from a client) when the permission matrix allows the request.
 pub const CAP_HEADER: &str = "x-relayops-cap-allowed";
@@ -55,11 +59,7 @@ static CATALOG: OnceLock<CatalogFile> = OnceLock::new();
 static ROUTES: OnceLock<HashMap<(Method, String), usize>> = OnceLock::new();
 
 fn catalog() -> &'static CatalogFile {
-    CATALOG.get_or_init(||
-        serde_json
-            ::from_str(include_str!("permissions/catalog.json"))
-            .expect("permissions/catalog.json must be valid")
-    )
+    CATALOG.get_or_init(|| serde_json::from_str(include_str!("permissions/catalog.json")).expect("permissions/catalog.json must be valid"))
 }
 
 pub fn capabilities() -> &'static [Capability] {
@@ -71,9 +71,7 @@ pub fn roles() -> &'static [String] {
 }
 
 pub fn capability_by_id(id: &str) -> Option<&'static Capability> {
-    capabilities()
-        .iter()
-        .find(|c| c.id == id)
+    capabilities().iter().find(|c| c.id == id)
 }
 
 /// The capability governing a route, if it is governed (public and identity routes are not).
@@ -125,75 +123,35 @@ fn cache() -> &'static Cache {
 /// A tenant's overrides. Cached for a few seconds per process, so a change made on another instance can take
 /// up to that long to be seen there; the instance that handled the change sees it immediately.
 pub async fn overrides_for(db: &PgPool, tenant_id: Uuid) -> Result<Arc<Overrides>, sqlx::Error> {
-    if
-        let Some((at, found)) = cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&tenant_id)
-    {
+    if let Some((at, found)) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(&tenant_id) {
         if at.elapsed() < TTL {
             return Ok(found.clone());
         }
     }
-    let rows = sqlx
-        ::query_as::<_, (String, String, bool)>(
-            "SELECT role,capability,allowed FROM role_permissions WHERE tenant_id=$1"
-        )
-        .bind(tenant_id)
-        .fetch_all(db).await?;
-    let map: Arc<Overrides> = Arc::new(
-        rows
-            .into_iter()
-            .map(|(role, capability, allowed)| ((role, capability), allowed))
-            .collect()
-    );
-    cache()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(tenant_id, (Instant::now(), map.clone()));
+    let rows = sqlx::query_as::<_, (String, String, bool)>("SELECT role,capability,allowed FROM role_permissions WHERE tenant_id=$1").bind(tenant_id).fetch_all(db).await?;
+    let map: Arc<Overrides> = Arc::new(rows.into_iter().map(|(role, capability, allowed)| ((role, capability), allowed)).collect());
+    cache().lock().unwrap_or_else(|e| e.into_inner()).insert(tenant_id, (Instant::now(), map.clone()));
     Ok(map)
 }
 
 fn invalidate(tenant_id: Uuid) {
-    cache()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(&tenant_id);
+    cache().lock().unwrap_or_else(|e| e.into_inner()).remove(&tenant_id);
 }
 
 // ---------------------------------------------------------------- enforcement
 
 /// Runs after authentication on every protected route. Any `x-relayops-cap-allowed` header the client sent is
 /// discarded first, so it can only ever be set here.
-pub async fn enforce(
-    State(state): State<AppState>,
-    matched: MatchedPath,
-    mut request: Request,
-    next: Next
-) -> Result<Response, ApiError> {
+pub async fn enforce(State(state): State<AppState>, matched: MatchedPath, mut request: Request, next: Next) -> Result<Response, ApiError> {
     request.headers_mut().remove(CAP_HEADER);
     let Some(capability) = capability_for(request.method(), matched.as_str()) else {
         return Ok(next.run(request).await);
     };
-    let role = request
-        .headers()
-        .get("x-relayops-role")
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_string)
-        .ok_or(ApiError::Unauthorized)?;
-    let tenant_id = request
-        .headers()
-        .get("x-relayops-tenant-id")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<Uuid>().ok())
-        .ok_or(ApiError::Unauthorized)?;
+    let role = request.headers().get("x-relayops-role").and_then(|v| v.to_str().ok()).map(str::to_string).ok_or(ApiError::Unauthorized)?;
+    let tenant_id = request.headers().get("x-relayops-tenant-id").and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<Uuid>().ok()).ok_or(ApiError::Unauthorized)?;
     let overrides = overrides_for(&state.db, tenant_id).await?;
     if !effective(capability, &role, &overrides) {
-        return Err(
-            ApiError::Denied(
-                format!("your role ({role}) does not have the \"{}\" permission", capability.label)
-            )
-        );
+        return Err(ApiError::Denied(format!("your role ({role}) does not have the \"{}\" permission", capability.label)));
     }
     request.headers_mut().insert(CAP_HEADER, HeaderValue::from_static("1"));
     Ok(next.run(request).await)
@@ -207,18 +165,11 @@ pub fn cap_allowed(headers: &HeaderMap) -> Option<bool> {
 // ---------------------------------------------------------------- endpoints
 
 /// The capabilities the caller's role holds. Every signed-in caller may ask: the UI uses this to decide what to show.
-pub(crate) async fn my_permissions(
-    State(state): State<AppState>,
-    headers: HeaderMap
-) -> Result<Json<Value>, ApiError> {
+pub(crate) async fn my_permissions(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     let tenant_id = authorized(&headers, &state.api_key)?;
     let role = current_role(&headers)?.to_string();
     let overrides = overrides_for(&state.db, tenant_id).await?;
-    let held: Vec<&str> = capabilities()
-        .iter()
-        .filter(|c| effective(c, &role, &overrides))
-        .map(|c| c.id.as_str())
-        .collect();
+    let held: Vec<&str> = capabilities().iter().filter(|c| effective(c, &role, &overrides)).map(|c| c.id.as_str()).collect();
     Ok(Json(json!({ "role": role, "capabilities": held })))
 }
 
@@ -232,27 +183,13 @@ struct OverrideRow {
 }
 
 async fn matrix(db: &PgPool, tenant_id: Uuid) -> Result<Value, ApiError> {
-    let rows = sqlx
-        ::query_as::<_, OverrideRow>(
-            "SELECT role,capability,allowed,updated_by,updated_at FROM role_permissions WHERE tenant_id=$1 ORDER BY capability,role"
-        )
-        .bind(tenant_id)
-        .fetch_all(db).await?;
-    let overrides: Overrides = rows
-        .iter()
-        .map(|r| ((r.role.clone(), r.capability.clone()), r.allowed))
-        .collect();
+    let rows = sqlx::query_as::<_, OverrideRow>("SELECT role,capability,allowed,updated_by,updated_at FROM role_permissions WHERE tenant_id=$1 ORDER BY capability,role").bind(tenant_id).fetch_all(db).await?;
+    let overrides: Overrides = rows.iter().map(|r| ((r.role.clone(), r.capability.clone()), r.allowed)).collect();
     let list: Vec<Value> = capabilities()
         .iter()
         .map(|c| {
-            let effective_map: HashMap<&str, bool> = roles()
-                .iter()
-                .map(|r| (r.as_str(), effective(c, r, &overrides)))
-                .collect();
-            let default_map: HashMap<&str, bool> = roles()
-                .iter()
-                .map(|r| (r.as_str(), c.default_roles.contains(r)))
-                .collect();
+            let effective_map: HashMap<&str, bool> = roles().iter().map(|r| (r.as_str(), effective(c, r, &overrides))).collect();
+            let default_map: HashMap<&str, bool> = roles().iter().map(|r| (r.as_str(), c.default_roles.contains(r))).collect();
             json!({
                 "id": c.id, "group": c.group, "label": c.label, "description": c.description, "sensitive": c.sensitive,
                 "editable_roles": c.editable_roles, "requires": c.requires, "api": c.api, "ui": c.ui,
@@ -262,21 +199,13 @@ async fn matrix(db: &PgPool, tenant_id: Uuid) -> Result<Value, ApiError> {
         .collect();
     let changed: Vec<Value> = rows
         .iter()
-        .filter(|r|
-            capability_by_id(&r.capability).is_some_and(|c| c.editable_roles.contains(&r.role))
-        )
-        .map(
-            |r|
-                json!({ "role": r.role, "capability": r.capability, "allowed": r.allowed, "updated_by": r.updated_by, "updated_at": r.updated_at })
-        )
+        .filter(|r| capability_by_id(&r.capability).is_some_and(|c| c.editable_roles.contains(&r.role)))
+        .map(|r| json!({ "role": r.role, "capability": r.capability, "allowed": r.allowed, "updated_by": r.updated_by, "updated_at": r.updated_at }))
         .collect();
     Ok(json!({ "roles": roles(), "capabilities": list, "overrides": changed }))
 }
 
-pub(crate) async fn get_permissions(
-    State(state): State<AppState>,
-    headers: HeaderMap
-) -> Result<Json<Value>, ApiError> {
+pub(crate) async fn get_permissions(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     let tenant_id = authorized(&headers, &state.api_key)?;
     require_role(&headers, &["owner", "admin"])?;
     Ok(Json(matrix(&state.db, tenant_id).await?))
@@ -295,37 +224,19 @@ pub(crate) struct ChangeSet {
 }
 
 /// Applies a set of cell changes atomically. Setting a cell back to its default removes the stored override.
-pub(crate) async fn update_permissions(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(input): Json<ChangeSet>
-) -> Result<Json<Value>, ApiError> {
+pub(crate) async fn update_permissions(State(state): State<AppState>, headers: HeaderMap, Json(input): Json<ChangeSet>) -> Result<Json<Value>, ApiError> {
     let tenant_id = authorized(&headers, &state.api_key)?;
     require_role(&headers, &["owner"])?;
     if input.changes.is_empty() || input.changes.len() > 300 {
         return Err(ApiError::BadRequest("send between 1 and 300 changes".into()));
     }
     for change in &input.changes {
-        let capability = capability_by_id(&change.capability).ok_or_else(||
-            ApiError::BadRequest(format!("unknown capability {}", change.capability))
-        )?;
+        let capability = capability_by_id(&change.capability).ok_or_else(|| ApiError::BadRequest(format!("unknown capability {}", change.capability)))?;
         if change.role == "owner" {
-            return Err(
-                ApiError::BadRequest(
-                    "the owner role always has every permission and cannot be changed".into()
-                )
-            );
+            return Err(ApiError::BadRequest("the owner role always has every permission and cannot be changed".into()));
         }
         if !capability.editable_roles.contains(&change.role) {
-            return Err(
-                ApiError::BadRequest(
-                    format!(
-                        "\"{}\" cannot be changed for the {} role",
-                        capability.label,
-                        change.role
-                    )
-                )
-            );
+            return Err(ApiError::BadRequest(format!("\"{}\" cannot be changed for the {} role", capability.label, change.role)));
         }
     }
     let me = acting(&state.db, &headers, tenant_id).await?;
@@ -334,26 +245,19 @@ pub(crate) async fn update_permissions(
         let capability = capability_by_id(&change.capability).ok_or(ApiError::Internal)?;
         let default = capability.default_roles.contains(&change.role);
         if change.allowed == default {
-            sqlx
-                ::query(
-                    "DELETE FROM role_permissions WHERE tenant_id=$1 AND role=$2 AND capability=$3"
-                )
-                .bind(tenant_id)
-                .bind(&change.role)
-                .bind(&change.capability)
-                .execute(&mut *tx).await?;
+            sqlx::query("DELETE FROM role_permissions WHERE tenant_id=$1 AND role=$2 AND capability=$3").bind(tenant_id).bind(&change.role).bind(&change.capability).execute(&mut *tx).await?;
         } else {
-            sqlx
-                ::query(
-                    "INSERT INTO role_permissions(tenant_id,role,capability,allowed,updated_by) VALUES($1,$2,$3,$4,$5)
-                 ON CONFLICT (tenant_id,role,capability) DO UPDATE SET allowed=EXCLUDED.allowed,updated_by=EXCLUDED.updated_by,updated_at=now()"
-                )
-                .bind(tenant_id)
-                .bind(&change.role)
-                .bind(&change.capability)
-                .bind(change.allowed)
-                .bind(&me.label)
-                .execute(&mut *tx).await?;
+            sqlx::query(
+                "INSERT INTO role_permissions(tenant_id,role,capability,allowed,updated_by) VALUES($1,$2,$3,$4,$5)
+                 ON CONFLICT (tenant_id,role,capability) DO UPDATE SET allowed=EXCLUDED.allowed,updated_by=EXCLUDED.updated_by,updated_at=now()",
+            )
+            .bind(tenant_id)
+            .bind(&change.role)
+            .bind(&change.capability)
+            .bind(change.allowed)
+            .bind(&me.label)
+            .execute(&mut *tx)
+            .await?;
         }
     }
     tx.commit().await?;
@@ -362,16 +266,10 @@ pub(crate) async fn update_permissions(
 }
 
 /// Removes every override, returning the tenant to the defaults.
-pub(crate) async fn reset_permissions(
-    State(state): State<AppState>,
-    headers: HeaderMap
-) -> Result<StatusCode, ApiError> {
+pub(crate) async fn reset_permissions(State(state): State<AppState>, headers: HeaderMap) -> Result<StatusCode, ApiError> {
     let tenant_id = authorized(&headers, &state.api_key)?;
     require_role(&headers, &["owner"])?;
-    sqlx
-        ::query("DELETE FROM role_permissions WHERE tenant_id=$1")
-        .bind(tenant_id)
-        .execute(&state.db).await?;
+    sqlx::query("DELETE FROM role_permissions WHERE tenant_id=$1").bind(tenant_id).execute(&state.db).await?;
     invalidate(tenant_id);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -404,20 +302,9 @@ mod tests {
 
     #[test]
     fn route_lookup_uses_method_and_path() {
-        assert_eq!(
-            capability_for(&Method::GET, "/v1/incidents").map(|c| c.id.as_str()),
-            Some("relays.view")
-        );
-        assert_eq!(
-            capability_for(&Method::POST, "/v1/incidents/:id/resolve").map(|c| c.id.as_str()),
-            Some("relays.respond")
-        );
-        assert_eq!(
-            capability_for(&Method::DELETE, "/v1/schedules/:id/shifts/:shift_id").map(|c|
-                c.id.as_str()
-            ),
-            Some("shifts.manage")
-        );
+        assert_eq!(capability_for(&Method::GET, "/v1/incidents").map(|c| c.id.as_str()), Some("relays.view"));
+        assert_eq!(capability_for(&Method::POST, "/v1/incidents/:id/resolve").map(|c| c.id.as_str()), Some("relays.respond"));
+        assert_eq!(capability_for(&Method::DELETE, "/v1/schedules/:id/shifts/:shift_id").map(|c| c.id.as_str()), Some("shifts.manage"));
         assert!(capability_for(&Method::POST, "/v1/auth/login").is_none());
         assert!(capability_for(&Method::GET, "/v1/permissions/me").is_none());
         assert!(capability_for(&Method::PATCH, "/v1/incidents").is_none());
@@ -425,14 +312,8 @@ mod tests {
 
     #[test]
     fn head_requests_are_held_to_the_same_permission_as_get() {
-        assert_eq!(
-            capability_for(&Method::HEAD, "/v1/incidents").map(|c| c.id.as_str()),
-            Some("relays.view")
-        );
-        assert_eq!(
-            capability_for(&Method::HEAD, "/v1/schedules").map(|c| c.id.as_str()),
-            Some("schedules.view")
-        );
+        assert_eq!(capability_for(&Method::HEAD, "/v1/incidents").map(|c| c.id.as_str()), Some("relays.view"));
+        assert_eq!(capability_for(&Method::HEAD, "/v1/schedules").map(|c| c.id.as_str()), Some("schedules.view"));
         // a route that only has POST is not reachable by HEAD, and HEAD does not borrow POST's permission
         assert!(capability_for(&Method::HEAD, "/v1/alerts").is_none());
     }
@@ -457,74 +338,33 @@ mod tests {
     #[test]
     fn an_override_can_grant_and_revoke_for_editable_roles() {
         assert!(effective(cap("relays.respond"), "viewer", &set("viewer", "relays.respond", true)));
-        assert!(
-            !effective(
-                cap("relays.respond"),
-                "responder",
-                &set("responder", "relays.respond", false)
-            )
-        );
-        assert!(
-            !effective(cap("relays.view"), "integration", &set("integration", "relays.view", false))
-        );
+        assert!(!effective(cap("relays.respond"), "responder", &set("responder", "relays.respond", false)));
+        assert!(!effective(cap("relays.view"), "integration", &set("integration", "relays.view", false)));
     }
 
     #[test]
     fn overrides_for_roles_that_may_not_be_edited_are_ignored() {
         // integration keys can never be given user management, and responders can never get permission management
-        assert!(
-            !effective(
-                cap("users.manage"),
-                "integration",
-                &set("integration", "users.manage", true)
-            )
-        );
-        assert!(
-            !effective(
-                cap("permissions.manage"),
-                "admin",
-                &set("admin", "permissions.manage", true)
-            )
-        );
+        assert!(!effective(cap("users.manage"), "integration", &set("integration", "users.manage", true)));
+        assert!(!effective(cap("permissions.manage"), "admin", &set("admin", "permissions.manage", true)));
         assert!(!effective(cap("access.recover"), "admin", &set("admin", "access.recover", true)));
-        assert!(
-            !effective(cap("access.keys"), "responder", &set("responder", "access.keys", true))
-        );
+        assert!(!effective(cap("access.keys"), "responder", &set("responder", "access.keys", true)));
         // but an admin can have API key management taken away
         assert!(!effective(cap("access.keys"), "admin", &set("admin", "access.keys", false)));
     }
 
     #[test]
     fn sensitive_capabilities_are_never_grantable_beyond_admin() {
-        for c in capabilities()
-            .iter()
-            .filter(|c| c.sensitive) {
-            assert!(
-                c.editable_roles.iter().all(|r| r == "admin"),
-                "{} is sensitive but editable for {:?}",
-                c.id,
-                c.editable_roles
-            );
+        for c in capabilities().iter().filter(|c| c.sensitive) {
+            assert!(c.editable_roles.iter().all(|r| r == "admin"), "{} is sensitive but editable for {:?}", c.id, c.editable_roles);
         }
         assert!(cap("permissions.manage").editable_roles.is_empty());
     }
 
     #[test]
     fn integration_keys_are_limited_to_alerts_and_read_access() {
-        for c in capabilities()
-            .iter()
-            .filter(|c| c.editable_roles.iter().any(|r| r == "integration")) {
-            assert!(
-                [
-                    "relays.view",
-                    "relays.create",
-                    "analytics.counts",
-                    "routes.view",
-                    "schedules.view",
-                ].contains(&c.id.as_str()),
-                "{} is editable for integration",
-                c.id
-            );
+        for c in capabilities().iter().filter(|c| c.editable_roles.iter().any(|r| r == "integration")) {
+            assert!(["relays.view", "relays.create", "analytics.counts", "routes.view", "schedules.view"].contains(&c.id.as_str()), "{} is editable for integration", c.id);
         }
     }
 
@@ -534,11 +374,7 @@ mod tests {
             for required in &c.requires {
                 let need = cap(required);
                 for role in &c.default_roles {
-                    assert!(
-                        need.default_roles.contains(role),
-                        "{}: default role {role} lacks required {required}",
-                        c.id
-                    );
+                    assert!(need.default_roles.contains(role), "{}: default role {role} lacks required {required}", c.id);
                 }
             }
         }
