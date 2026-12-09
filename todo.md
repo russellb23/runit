@@ -3,7 +3,7 @@
     slack
 - [x] Remove escalation policy option under Escalation policies
 - [x] Under on-call schedules:
-    Responder handles in rotation should enable user choice from the registered
+    Responder handled in rotation should enable user choice from the registered
         users and those who have not been in another team!
 - [x] On-call schedule should go into the DB schema
 - [x] Run-test flow should be demo
@@ -89,3 +89,10 @@ possible to complete a relay.
 - [ ] An incident should be assigned before being resolved
 - [ ] Explain the de-dup key: Where should the de-dup key should be given during 
     connection configuration?
+- [ ] RELAY-INTELLIGENCE:
+    UI has to be UX and provision to configure similarity score from the UI
+    should be given. Currently only three enumerations are only possible choices
+- [ ] RELAY-INTELLIGENCE:
+    Explain the relay-intelligence and the functionality should be intuitive.
+- [ ] NEEDS YOUR ATTENTION:
+    UI block should be responsive/functionally active
