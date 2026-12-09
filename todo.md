@@ -83,3 +83,9 @@ possible to complete a relay.
 - [ ] Explain relay-intelligence, grouping and anamoly
 - [ ] Users of a tenant should be able to login once their role is defined
     during user-creation.
+- [ ] RESPONSE TIMELINE should be a scrollable sub-window 
+- [ ] Each tenant should have a their own independent incident numbers. Meaning
+    each tenant should have their own instance of DB schema!
+- [ ] An incident should be assigned before being resolved
+- [ ] Explain the de-dup key: Where should the de-dup key should be given during 
+    connection configuration?
