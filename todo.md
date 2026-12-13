@@ -92,7 +92,8 @@ possible to complete a relay.
 - [ ] RELAY-INTELLIGENCE:
     UI has to be UX and provision to configure similarity score from the UI
     should be given. Currently only three enumerations are only possible choices
-- [ ] RELAY-INTELLIGENCE:
     Explain the relay-intelligence and the functionality should be intuitive.
 - [ ] NEEDS YOUR ATTENTION:
     UI block should be responsive/functionally active
+- [ ] While creating users their role should be chosen and they would have only those credentials defined with an edit option to add/remove credentials later
+- [ ] Implement disk quotas for each user.
