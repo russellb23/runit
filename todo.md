@@ -58,7 +58,7 @@ possible to complete a relay.
     followed. Only tenant should be using API-key and tenant should create 
     users and each user should have a profile on their own.
 - [ ] Improve on-call management
-- [ ] implement SLA definition
+- [ ] implement SLA definition and analytics
 - [ ] When creating a tenant he would be the default admin for the account.
     Admin should be able to add new users with defined rules
 - [ ] Password reset for an user within a particular tenant account should be 
@@ -96,4 +96,8 @@ possible to complete a relay.
 - [ ] NEEDS YOUR ATTENTION:
     UI block should be responsive/functionally active
 - [ ] While creating users their role should be chosen and they would have only those credentials defined with an edit option to add/remove credentials later
-- [ ] Implement disk quotas for each user.
+- [ ] Implement disk quotas for each user/tenant.
+- [ ] Implement key binding to each connector
+- [ ] Load and security testing
+- [ ] Implement all the available connectors of alertOps and Pagerduty
+- [ ] Implementa RCA module (pyRCA)
