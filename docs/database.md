@@ -102,3 +102,8 @@ Schedule create/update validates the IANA timezone, interval bounds, unique orde
 | `0012_tenant_api_key_expiration.sql` | Optional expiration timestamps on tenant API keys |
 | `0013_channels_removal_schedule_team.sql` | Slack, Discord, phone, mobile, and WhatsApp channels; nullable outbox `recipient_id` for responder removal; schedule `team` |
 | `0014_relay_assignment_spikes.sql` | Team leads, assignment requests, and spikes on mistaken assignments |
+| `0015_relay_intelligence.sql` | Merging duplicate relays and rule based relay groups |
+| `0016_shifts_and_unavailability.sql` | Shift planning |
+| `0017_role_permissions.sql` | Role based configuration |
+| `0018_routing_rules.sql` | Automated routing, Routing decisions |
+| `0019_storms.sql` | Storm rules, routing deicision log |
