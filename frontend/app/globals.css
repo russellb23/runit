@@ -255,3 +255,10 @@ td.perm-cell input:disabled{cursor:not-allowed}
 .storm-box{display:grid;gap:6px;margin:0 0 12px;padding:10px 12px;border:1px solid #8a6d2b;border-radius:10px;background:#1a1710}
 .storm-box small{font-size:11px;color:var(--muted)}
 .storm-box .btn{justify-self:start}
+
+/* --- Sign-in, passcodes, profile --- */
+.passcode{font:700 22px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:3px;color:#fff;user-select:all}
+.signin-details{margin:12px 0}
+.notice.welcome{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;border-color:#2f6b4f;background:#101a15;margin:0 0 14px}
+.notice.welcome p{margin:4px 0 0;font-size:12px}
+.auth-form .field small.field-help{margin-top:4px}

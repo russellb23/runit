@@ -130,22 +130,24 @@ for (const c of catalog.capabilities) for (const q of c.requires) {
 }
 
 // ---- navigation in the UI
-const page = read("frontend/app/page.tsx");
+// the interface is split into many files, so read them all; markup may be laid out over several lines
+const appFiles = walk("frontend/app").filter((f) => /\.(tsx?|ts)$/.test(f));
+const page = appFiles.map((f) => read(f)).join("\n");
 const nav = page.slice(page.indexOf('<nav className="navigation"'), page.indexOf("</nav>"));
-const navLabels = [...nav.matchAll(/<span>([^<]{3,40})<\/span><\/button>/g)].map((m) => m[1]).filter((l) => !/^(Operations|Insights|People|Routing|Administration)$/.test(l));
+const navLabels = [...nav.matchAll(/<span>([^<]{3,40})<\/span>\s*<\/button>/g)].map((m) => m[1]).filter((l) => !/^(Operations|Insights|People|Routing|Administration)$/.test(l));
 const named = new Set(catalog.capabilities.flatMap((c) => c.ui.filter((u) => u.startsWith("nav:")).map((u) => u.slice(4))));
-const ALWAYS = new Set(["Account & sessions", "Settings", "Sign out"]);
+const ALWAYS = new Set(["My profile", "Settings", "Sign out"]);
 for (const label of named) check(navLabels.includes(label), `the catalog names navigation item "${label}" but the UI has no such item`);
 for (const label of navLabels) check(named.has(label) || ALWAYS.has(label), `navigation item "${label}" is not governed by any capability (and is not on the always-visible list)`);
 
 // ---- the UI gates each navigation item with the capability the catalog says governs it, and only uses real capability ids
 for (const c of catalog.capabilities) for (const u of c.ui.filter((x) => x.startsWith("nav:"))) {
   const label = u.slice(4);
-  const spanAt = nav.indexOf(`<span>${label}</span></button>`);
+  const spanAt = nav.search(new RegExp(`<span>${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</span>\\s*</button>`));
   if (spanAt < 0) continue;                       // already reported above
   const buttonAt = nav.lastIndexOf("<button", spanAt);
-  const before = nav.slice(Math.max(0, buttonAt - 60), buttonAt);
-  const gate = [...before.matchAll(/\{can\("([a-z.]+)"\)&&/g)].pop();
+  const before = nav.slice(Math.max(0, buttonAt - 80), buttonAt);
+  const gate = before.match(/\{can\("([a-z.]+)"\)\s*&&\s*\(?\s*$/);
   check(gate && gate[1] === c.id, `navigation item "${label}" must be shown only with ${c.id}, but the UI gates it with ${gate ? gate[1] : "nothing"}`);
 }
 const usedInUi = new Set([...page.matchAll(/\bcan\("([^"]+)"\)/g)].map((m) => m[1]));
